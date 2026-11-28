@@ -75,10 +75,11 @@ async function route(method, url, p, req, res, user) {
     path === "/api/users" ||
     path === "/api/auth/audit" ||
     path === "/api/audit" ||
-    (path === "/api/members" && method === "POST") ||
-    /^\/api\/members\/\d+\/status(?:-preview)?$/.test(path)
+    (path === "/api/members" && method === "POST")
   )
     auth.requireRole(user, ["ADMIN"]);
+  if (/^\/api\/members\/\d+\/status(?:-preview)?$/.test(path))
+    auth.requireRole(user, ["TREASURER", "ADMIN"]);
   if (
     path === "/api/imports" &&
     method === "GET" &&
@@ -137,7 +138,7 @@ async function route(method, url, p, req, res, user) {
   }
   let match = path.match(/^\/api\/members\/(\d+)\/status-preview$/);
   if (method === "GET" && match) {
-    auth.requireRole(user, ["ADMIN"]);
+    auth.requireRole(user, ["TREASURER", "ADMIN"]);
     const id = Number(match[1]),
       member = db.prepare("SELECT * FROM members WHERE id=?").get(id);
     if (!member) fail(404, "Member not found.");
@@ -198,13 +199,13 @@ async function route(method, url, p, req, res, user) {
   }
   match = path.match(/^\/api\/members\/(\d+)\/status$/);
   if (method === "POST" && match) {
-    auth.requireRole(user, ["ADMIN"]);
+    auth.requireRole(user, ["TREASURER", "ADMIN"]);
     const id = Number(match[1]),
       m = db.prepare("SELECT id FROM members WHERE id=?").get(id);
     if (!m) fail(404, "Member not found.");
     const status = validStatus(p.new_status),
       effective = validDate(p.effective_date, "Effective date"),
-      reason = "Membership status changed by authorized Admin.",
+      reason = "Membership status changed by an authorized treasurer or admin.",
       official = db
         .prepare("SELECT display_name FROM profiles WHERE id=?")
         .get(user.id).display_name;

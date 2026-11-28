@@ -506,9 +506,11 @@ function App() {
                               {kes(cats.reduce((s, c) => s + c.current_due, 0))}
                             </td>
                             <td>
-                              <button className="row-link" onClick={() => open(`status:${m.id}`)}>
-                                Change status
-                              </button>
+                              {user.roles.some((role) => ["TREASURER", "ADMIN"].includes(role)) && (
+                                <button className="row-link" onClick={() => open(`status:${m.id}`)}>
+                                  Change status
+                                </button>
+                              )}
                             </td>
                           </tr>
                         );
