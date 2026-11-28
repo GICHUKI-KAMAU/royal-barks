@@ -322,7 +322,9 @@ export function initializeChama(db, { requireRole, session, log }) {
     requireRole(user, COORDINATORS);
     const c = existingCycle(user, id),
       to = String(p.to_state || ""),
-      reason = String(p.reason || "").trim();
+      submittedReason = String(p.reason || "").trim(),
+      reason =
+        submittedReason || (to === "CARD_PICKING_OPEN" ? "Coordinator opened card picking." : "");
     if (!STATES.includes(to) || !reason)
       fail(400, "Choose a valid next state and provide a reason.");
     const transitions = {

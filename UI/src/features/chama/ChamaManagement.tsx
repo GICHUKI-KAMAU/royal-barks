@@ -194,7 +194,10 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
       `/chama/cycles/${cycle.id}/transition`,
       {
         to_state,
-        reason: reason || `Coordinator moved cycle to ${to_state}.`,
+        reason:
+          to_state === "CARD_PICKING_OPEN"
+            ? ""
+            : reason || `Coordinator moved cycle to ${to_state}.`,
         ...(to_state === "OPT_IN_OPEN"
           ? { monthly_amount_per_seat: Number(cycle.monthly_amount_per_seat) }
           : {}),
@@ -529,13 +532,15 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                   {to === "COMPLETED" && (
                     <p>Complete after every scheduled payout is recorded as paid.</p>
                   )}
-                  <Field label="REASON">
-                    <input
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      placeholder="Required audit reason"
-                    />
-                  </Field>
+                  {to !== "CARD_PICKING_OPEN" && (
+                    <Field label="REASON">
+                      <input
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        placeholder="Required audit reason"
+                      />
+                    </Field>
+                  )}
                   {to === "OPT_IN_OPEN" && cycle.state === "OPT_IN_CLOSED" && (
                     <label className="field">
                       <span>NEW OPT-IN DEADLINE</span>
@@ -550,7 +555,7 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                     className="btn primary"
                     disabled={
                       busy ||
-                      !reason.trim() ||
+                      (to !== "CARD_PICKING_OPEN" && !reason.trim()) ||
                       (to === "OPT_IN_OPEN" &&
                         cycle.state === "OPT_IN_CLOSED" &&
                         (cycle.participant_count || 0) > 0)
