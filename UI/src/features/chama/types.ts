@@ -9,10 +9,10 @@ export interface ChamaCycleSummary {
 export interface ChamaCycle extends ChamaCycleSummary {
   description: string;
   expected_start_date: string;
-  expected_end_date: string;
+  expected_end_date: string | null;
   first_payout_date: string;
   opt_in_deadline: string;
-  duration_months: number;
+  duration_months: number | null;
   min_seats: number;
   max_seats: number;
   monthly_amount_per_seat: number | null;

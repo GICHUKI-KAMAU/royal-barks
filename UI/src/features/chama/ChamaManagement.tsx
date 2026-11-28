@@ -8,16 +8,11 @@ import { formatKenyanDate as dateKE, formatKes as kes, todayInNairobi } from "..
 
 interface CycleFormState {
   name: string;
-  description: string;
-  notes: string;
-  expected_start_date: string;
-  expected_end_date: string;
   first_payout_date: string;
   opt_in_deadline: string;
-  min_seats: number;
-  max_seats: number;
-  duration_months: number;
 }
+
+type CycleField = keyof CycleFormState;
 
 interface PayoutFormState {
   actual_date: string;
@@ -50,16 +45,10 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     }),
     [form, setForm] = useState<CycleFormState>({
       name: "",
-      description: "",
-      notes: "",
-      expected_start_date: "",
-      expected_end_date: "",
       first_payout_date: "",
       opt_in_deadline: "",
-      min_seats: 1,
-      max_seats: 10,
-      duration_months: 10,
-    });
+    }),
+    [fieldErrors, setFieldErrors] = useState<Partial<Record<CycleField, string>>>({});
   const coordinator = user.roles.some((role) => ["CHAMA_COORDINATOR", "ADMIN"].includes(role)),
     activeMember = user.member?.status === "ACTIVE";
   const [correctionFor, setCorrectionFor] = useState<ChamaBoard["cards"][number] | null>(null);
@@ -147,16 +136,38 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
   };
   const create = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    await act(
-      "/chama/cycles",
-      {
-        ...form,
-        min_seats: +form.min_seats,
-        max_seats: +form.max_seats,
-        duration_months: +form.duration_months,
-      },
-      "Cycle created.",
-    );
+    const errors: Partial<Record<CycleField, string>> = {};
+    if (!form.name.trim()) errors.name = "Enter a cycle name.";
+    if (!form.first_payout_date) errors.first_payout_date = "Choose the first payout date.";
+    if (!form.opt_in_deadline) errors.opt_in_deadline = "Choose the opt-in deadline.";
+
+    if (
+      !errors.first_payout_date &&
+      !errors.opt_in_deadline &&
+      form.opt_in_deadline >= form.first_payout_date
+    ) {
+      errors.opt_in_deadline = "Choose a date before the first payout.";
+    }
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setMessage("");
+      setError(
+        `Please complete or correct: ${Object.keys(errors)
+          .map((key) =>
+            key === "first_payout_date"
+              ? "First payout date"
+              : key === "opt_in_deadline"
+                ? "Opt-in deadline"
+                : "Cycle name",
+          )
+          .join(", ")}.`,
+      );
+      return;
+    }
+
+    await act("/chama/cycles", form, "Cycle created.");
+    setFieldErrors({});
   };
   const transition = async (to_state: string) => {
     if (!cycle) return;
@@ -214,20 +225,26 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     );
     setPayoutTarget(null);
   };
-  const field = (label: string, key: keyof CycleFormState, type = "text") => (
-    <Field label={label}>
+  const field = (label: string, key: CycleField, type = "text") => (
+    <label className={`field ${fieldErrors[key] ? "invalid" : ""}`}>
+      <span>{label}</span>
       <input
         type={type}
         value={form[key]}
-        required
-        onChange={(event) =>
-          setForm({
-            ...form,
-            [key]: type === "number" ? Number(event.target.value) : event.target.value,
-          })
-        }
+        aria-invalid={Boolean(fieldErrors[key])}
+        aria-describedby={fieldErrors[key] ? `${key}-error` : undefined}
+        onChange={(event) => {
+          setForm({ ...form, [key]: event.target.value });
+          setFieldErrors({ ...fieldErrors, [key]: undefined });
+          setError("");
+        }}
       />
-    </Field>
+      {fieldErrors[key] && (
+        <span className="field-error" id={`${key}-error`}>
+          {fieldErrors[key]}
+        </span>
+      )}
+    </label>
   );
   const stageActions: Record<string, Array<[string, string]>> = {
     DRAFT: [["OPT_IN_OPEN", "Open opt-in"]],
@@ -244,7 +261,11 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
   if (loading && !cycles.length) return <div className="loading">Loading Chama cycles…</div>;
   return (
     <div className="chama-workspace">
-      {error && <div className="form-error">{error}</div>}
+      {error && (
+        <div className="form-error" role="alert">
+          {error}
+        </div>
+      )}
       {message && <div className="notice">{message}</div>}
       <div className="chama-top">
         <label className="field">
@@ -274,17 +295,15 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               </p>
             </div>
           </div>
-          <form className="form-grid invite-form" onSubmit={create}>
+          <form className="form-grid invite-form" onSubmit={create} noValidate>
             {field("CYCLE NAME", "name")}
-            {field("DESCRIPTION", "description")}
-            {field("EXPECTED START", "expected_start_date", "date")}
-            {field("EXPECTED END", "expected_end_date", "date")}
             {field("FIRST PAYOUT DATE", "first_payout_date", "date")}
             {field("OPT-IN DEADLINE", "opt_in_deadline", "date")}
-            {field("MINIMUM SEATS", "min_seats", "number")}
-            {field("MAXIMUM SEATS", "max_seats", "number")}
-            {field("DURATION · MONTHS", "duration_months", "number")}
-            {field("NOTES", "notes")}
+            <div className="notice wide">
+              Expected start is the first payout date. One seat is one monthly payout; the cycle
+              length and end date are calculated from the confirmed seats when opt-in closes.
+              Minimum seats per participant is fixed at one.
+            </div>
             <div className="invite-action">
               <button className="btn primary" disabled={busy}>
                 Create draft
@@ -300,7 +319,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               <div>
                 <span className="pill neutral">{cycle.state.replaceAll("_", " ")}</span>
                 <h2>{cycle.name}</h2>
-                <p>{cycle.description}</p>
               </div>
               {coordinator && (
                 <button className="btn" onClick={() => refresh(cycle.id)}>
@@ -320,7 +338,9 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               <div>
                 <span>Cycle</span>
                 <b>
-                  {dateKE(cycle.expected_start_date)} — {dateKE(cycle.expected_end_date)}
+                  {cycle.expected_end_date
+                    ? `${dateKE(cycle.expected_start_date)} — ${dateKE(cycle.expected_end_date)}`
+                    : `${dateKE(cycle.expected_start_date)} — End date set after opt-in closes`}
                 </b>
               </div>
               <div>
@@ -328,9 +348,11 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                 <b>{dateKE(cycle.first_payout_date)}</b>
               </div>
               <div>
-                <span>Seat range</span>
+                <span>Cycle length</span>
                 <b>
-                  {cycle.min_seats}–{cycle.max_seats}
+                  {cycle.duration_months
+                    ? `${cycle.duration_months} month${cycle.duration_months === 1 ? "" : "s"}`
+                    : "Set after opt-in closes"}
                 </b>
               </div>
             </div>

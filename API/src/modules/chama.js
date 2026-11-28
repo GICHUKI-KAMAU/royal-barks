@@ -22,6 +22,14 @@ const fail = (status, message) => {
 };
 const COORDINATORS = ["CHAMA_COORDINATOR", "ADMIN"];
 const FINANCE = ["TREASURER", "ADMIN"];
+const SCHEDULE_FROZEN_STATES = new Set([
+  "OPT_IN_CLOSED",
+  "CARD_PICKING_OPEN",
+  "CARD_PICKING_CLOSED",
+  "RESULTS_REVEALED",
+  "PAYOUTS_IN_PROGRESS",
+  "COMPLETED",
+]);
 function monthDate(first, offset) {
   const d = new Date(`${first}T12:00:00Z`),
     dayNum = d.getUTCDate();
@@ -121,24 +129,39 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
   events.setMaxListeners(500);
   const audit = (cycleId, actor, action, details) => {
     const stamp = now();
+    const actorId = profileIdFor(actor);
     db.prepare(
       "INSERT INTO chama_audit_events(cycle_id,actor_profile_id,action,details_json,created_at) VALUES(?,?,?,?,?)",
-    ).run(cycleId || null, actor?.id || null, action, JSON.stringify(details || {}), stamp);
+    ).run(cycleId || null, actorId, action, JSON.stringify(details || {}), stamp);
     log?.(
       `chama_${action}`,
-      String(actor?.id || "system"),
+      String(actorId || "system"),
       "chama_cycle",
       cycleId || null,
       details || {},
     );
   };
+  function profileIdFor(user) {
+    const userId = String(user?.id ?? "");
+
+    if (/^\d+$/.test(userId)) {
+      const profile = db.prepare("SELECT id FROM profiles WHERE id=?").get(Number(userId));
+
+      if (profile) return Number(profile.id);
+    }
+
+    const profile = db.prepare("SELECT id FROM profiles WHERE auth_user_id=?").get(userId);
+
+    if (!profile) fail(401, "Your account profile could not be resolved.");
+    return Number(profile.id);
+  }
   const cycle = (id) => db.prepare("SELECT * FROM chama_cycles WHERE id=?").get(id);
   const memberOf = (user) =>
     db
       .prepare(
         "SELECT p.member_id,m.name,m.status FROM profiles p LEFT JOIN members m ON m.id=p.member_id WHERE p.id=?",
       )
-      .get(user.id);
+      .get(profileIdFor(user));
   function publicCycle(c, user) {
     const active = memberOf(user),
       isActive = active?.member_id && active.status === "ACTIVE",
@@ -153,12 +176,11 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
       id: c.id,
       name: c.name,
       description: c.description,
-      notes: c.notes,
       expected_start_date: c.expected_start_date,
-      expected_end_date: c.expected_end_date,
+      expected_end_date: SCHEDULE_FROZEN_STATES.has(c.state) ? c.expected_end_date : null,
       first_payout_date: c.first_payout_date,
       opt_in_deadline: c.opt_in_deadline,
-      duration_months: c.duration_months,
+      duration_months: SCHEDULE_FROZEN_STATES.has(c.state) ? c.duration_months : null,
       min_seats: c.min_seats,
       max_seats: c.max_seats,
       monthly_amount_per_seat: c.monthly_amount_per_seat,
@@ -349,13 +371,15 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
           "INSERT INTO chama_cards(id,cycle_id,official_number,display_position) VALUES(?,?,?,?)",
         );
         numbers.forEach((num, i) => insert.run(randomUUID(), id, num, i + 1));
-        db.prepare("UPDATE chama_cycles SET state='OPT_IN_CLOSED',updated_at=? WHERE id=?").run(
-          stamp,
-          id,
-        );
+        const expectedEndDate = monthDate(c.first_payout_date, total - 1);
+        db.prepare(
+          "UPDATE chama_cycles SET state='OPT_IN_CLOSED',duration_months=?,expected_end_date=?,updated_at=? WHERE id=?",
+        ).run(total, expectedEndDate, stamp, id);
         audit(id, user, "participants_frozen", {
           participants: people.length,
           total_seats: total,
+          duration_months: total,
+          expected_end_date: expectedEndDate,
           seat_snapshots: people.map((x) => ({ member_id: x.member_id, seats: x.requested_seats })),
         });
       }
@@ -460,7 +484,16 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
         db.prepare("UPDATE chama_cycles SET state=?,updated_at=? WHERE id=?").run(to, stamp, id);
       db.prepare(
         "INSERT INTO chama_cycle_history(cycle_id,actor_profile_id,previous_state,new_state,reason,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
-      ).run(id, user.id, c.state, to, reason, JSON.stringify(before), JSON.stringify(after), stamp);
+      ).run(
+        id,
+        profileIdFor(user),
+        c.state,
+        to,
+        reason,
+        JSON.stringify(before),
+        JSON.stringify(after),
+        stamp,
+      );
       audit(id, user, "state_transition", { from: c.state, to, reason });
       return { id, state: to };
     });
@@ -479,61 +512,42 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
         .map((c) => publicCycle(c, user));
     if (method === "POST" && path === list) {
       requireRole(user, COORDINATORS);
-      const name = String(p.name || "").trim(),
-        description = String(p.description || ""),
-        start = p.expected_start_date,
-        end = p.expected_end_date,
-        first = p.first_payout_date,
-        deadline = p.opt_in_deadline,
-        min = Number(p.min_seats ?? 1),
-        max = Number(p.max_seats ?? 10),
-        duration = Number(p.duration_months);
-      if (
-        !name ||
-        ![start, end, first, deadline].every(day) ||
-        start > end ||
-        !Number.isInteger(min) ||
-        !Number.isInteger(max) ||
-        !Number.isInteger(duration) ||
-        min < 1 ||
-        max < min ||
-        duration < 1
-      )
-        fail(400, "Provide a name, valid dates, and valid seat limits and cycle duration.");
+      const name = String(p.name || "").trim();
+      const first = p.first_payout_date;
+      const deadline = p.opt_in_deadline;
+
+      if (!name) fail(400, "Cycle name is required.");
+      if (!day(first)) fail(400, "Enter a valid first payout date.");
+      if (!day(deadline)) fail(400, "Enter a valid opt-in deadline.");
+      if (deadline >= first) fail(400, "The opt-in deadline must be before the first payout date.");
+
       const id = randomUUID(),
-        stamp = now();
+        stamp = now(),
+        actorId = profileIdFor(user);
       db.prepare(
         "INSERT INTO chama_cycles(id,name,description,notes,expected_start_date,expected_end_date,first_payout_date,opt_in_deadline,min_seats,max_seats,duration_months,state,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'DRAFT',?,?,?)",
-      ).run(
-        id,
-        name,
-        description,
-        String(p.notes || ""),
-        start,
-        end,
-        first,
-        deadline,
-        min,
-        max,
-        duration,
-        user.id,
-        stamp,
-        stamp,
-      );
+      ).run(id, name, "", "", first, first, first, deadline, 1, 10, 1, actorId, stamp, stamp);
       db.prepare(
         "INSERT INTO chama_cycle_history(cycle_id,actor_profile_id,previous_state,new_state,reason,before_json,after_json,created_at) VALUES(?,? ,NULL,?,?,?, ?,?)",
       ).run(
         id,
-        user.id,
+        actorId,
         "DRAFT",
         "Cycle created",
         "{}",
-        JSON.stringify({ name, expected_start_date: start, expected_end_date: end }),
+        JSON.stringify({
+          name,
+          expected_start_date: first,
+          first_payout_date: first,
+          opt_in_deadline: deadline,
+          minimum_seats: 1,
+        }),
         stamp,
       );
       audit(id, user, "cycle_created", {
         name,
-        dates: { start, end, first_payout: first, opt_in_deadline: deadline },
+        dates: { start: first, first_payout: first, opt_in_deadline: deadline },
+        minimum_seats: 1,
       });
       return { id, state: "DRAFT" };
     }
@@ -695,14 +709,21 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
             oldCard.id,
             replacement.id,
             other?.id || null,
-            user.id,
+            profileIdFor(user),
             reason,
             stamp,
           );
           const memberName = selection.member_name_snapshot;
           db.prepare(
             "INSERT INTO chama_selection_events(cycle_id,selection_id,action,official_number,member_name,actor_profile_id,created_at) VALUES(?,?,'SELECTION_CORRECTED',?,?,?,?)",
-          ).run(id, selection.id, replacement.official_number, memberName, user.id, stamp);
+          ).run(
+            id,
+            selection.id,
+            replacement.official_number,
+            memberName,
+            profileIdFor(user),
+            stamp,
+          );
           audit(id, user, "selection_corrected", {
             selection_id: selection.id,
             previous_card_number: oldCard.official_number,
@@ -776,7 +797,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
               selectionId,
               card.official_number,
               part.member_name_snapshot || memberOf(user).name,
-              user.id,
+              profileIdFor(user),
               stamp,
             );
             audit(id, user, "card_revealed", {
@@ -833,7 +854,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
           actual_date: status === "PAID" ? p.actual_date : null,
           amount_paid: status === "PAID" ? Number(p.amount_paid) : null,
           reference_number: status === "PAID" ? String(p.reference_number).trim() : null,
-          recorded_by: user.id,
+          recorded_by: profileIdFor(user),
           notes: reason || String(p.notes || ""),
         };
       db.transaction(() => {
@@ -852,7 +873,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
           "INSERT INTO chama_payout_events(payout_id,actor_profile_id,action,before_json,after_json,reason,created_at) VALUES(?,?,?,?,?,?,?)",
         ).run(
           payout.id,
-          user.id,
+          profileIdFor(user),
           "payout_status_updated",
           JSON.stringify(before),
           JSON.stringify(after),

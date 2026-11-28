@@ -150,6 +150,36 @@ function App() {
     if (window.location.hash !== `#${slug}`) window.location.hash = slug;
   }, [page, user]);
   useEffect(() => {
+    const reportInvalidFields = (event: Event) => {
+      event.preventDefault();
+      const control = event.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+      const form = control.form;
+      const invalidControls = form
+        ? Array.from(
+            form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+              ":invalid",
+            ),
+          )
+        : [control];
+      const missingFields = new Set<string>();
+      const invalidFields = new Set<string>();
+
+      for (const invalidControl of invalidControls) {
+        const label =
+          invalidControl.closest(".field")?.querySelector(":scope > span")?.textContent?.trim() ||
+          invalidControl.name ||
+          "Field";
+        (invalidControl.validity.valueMissing ? missingFields : invalidFields).add(label);
+      }
+
+      const fields = [...missingFields, ...invalidFields];
+      setError(`${missingFields.size ? "Complete" : "Check"} these fields: ${fields.join(", ")}.`);
+    };
+
+    document.addEventListener("invalid", reportInvalidFields, true);
+    return () => document.removeEventListener("invalid", reportInvalidFields, true);
+  }, []);
+  useEffect(() => {
     if (!message && !error) return;
     const t = setTimeout(() => {
       setMessage("");
@@ -221,13 +251,20 @@ function App() {
     );
   if (!user)
     return (
-      <AuthGate
-        onLogin={(u) => {
-          setAuthExpired(false);
-          setUser(u);
-        }}
-        expired={authExpired}
-      />
+      <>
+        <AuthGate
+          onLogin={(u) => {
+            setAuthExpired(false);
+            setUser(u);
+          }}
+          expired={authExpired}
+        />
+        {error && (
+          <div className="toast danger" role="alert">
+            {error}
+          </div>
+        )}
+      </>
     );
   const logout = async () => {
     await api("/auth/logout", { method: "POST", body: "{}" });
@@ -887,7 +924,9 @@ function App() {
         />
       )}
       {(message || error) && (
-        <div className={`toast ${error ? "danger" : ""}`}>{error || message}</div>
+        <div className={`toast ${error ? "danger" : ""}`} role={error ? "alert" : "status"}>
+          {error || message}
+        </div>
       )}
     </div>
   );

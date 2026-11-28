@@ -33,4 +33,6 @@
 .draw-card:not(:disabled):hover{transform:translateY(-3px);box-shadow:0 10px 20px #18283b29}.draw-card b{font:700 28px 'DM Sans'}.draw-card span{font-size:10px;color:#e1e7ee}.draw-card.revealed{background:linear-gradient(145deg,#f7f4ec,#fff);color:var(--navy);border-color:#d9c994}.draw-card.revealed span{color:#465368}
 .card-wrap{display:grid;gap:6px}.correction-link{justify-self:center}
 .danger-button{color:#9b3c3c;border-color:#e4c5c5}
+.field.invalid input,.field.invalid select,.field.invalid textarea{border-color:#b64a43}
+.field-error{color:#9e3832;font-size:10px;line-height:1.35}
 @media(max-width:720px){.chama-stats{grid-template-columns:1fr 1fr}.card-board{grid-template-columns:repeat(2,minmax(110px,1fr));gap:8px}.draw-card{min-height:96px}.chama-top{align-items:stretch;flex-direction:column}.chama-control{align-items:stretch}.user-actions{min-width:240px}}
