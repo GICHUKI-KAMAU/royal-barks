@@ -1149,6 +1149,22 @@ tbody tr:last-child td {
     0 0 0 3px #175f4226,
     0 8px 20px #18283b1c;
 }
+.draw-card.payout-card-overdue {
+  border: 2px solid #b6423a;
+  background: linear-gradient(145deg, #fff0ee, #fff9f8);
+}
+.draw-card.payout-card-overdue,
+.draw-card.payout-card-overdue span {
+  color: #8f302a;
+}
+.draw-card.payout-card-paid-early {
+  border: 2px solid #397b9b;
+  background: linear-gradient(145deg, #edf7fb, #f8fcfe);
+}
+.draw-card.payout-card-paid-early,
+.draw-card.payout-card-paid-early span {
+  color: #235c77;
+}
 .current-card-label {
   padding: 4px 8px;
   border-radius: 20px;

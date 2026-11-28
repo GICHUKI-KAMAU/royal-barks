@@ -56,7 +56,8 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
   const canViewPayoutDetails = user.roles.some((role) =>
     ["TREASURER", "CHAMA_COORDINATOR", "ADMIN"].includes(role),
   );
-  const currentPayout = payouts.find((payout) => payout.expected_date >= today) || null;
+  const currentPayout =
+    payouts.find((payout) => payout.expected_date >= today && payout.status !== "PAID") || null;
   const publishedResults = Boolean(
     cycle && ["RESULTS_REVEALED", "PAYOUTS_IN_PROGRESS", "COMPLETED"].includes(cycle.state),
   );
@@ -487,12 +488,28 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                     ? payoutByCard.get(card.official_number)
                     : undefined;
                   const isCurrentPayout = payoutPosition?.id === currentPayout?.id;
-                  const canRecordPayout = coordinator && publishedResults && isCurrentPayout;
+                  const isOverdue = Boolean(
+                    payoutPosition &&
+                    payoutPosition.status !== "PAID" &&
+                    (payoutPosition.expected_date < today || payoutPosition.status === "DELAYED"),
+                  );
+                  const isPaidEarly = Boolean(
+                    payoutPosition?.status === "PAID" &&
+                    payoutPosition.actual_date &&
+                    payoutPosition.actual_date < payoutPosition.expected_date,
+                  );
+                  const canRecordPayout = Boolean(
+                    coordinator &&
+                    publishedResults &&
+                    payoutPosition &&
+                    payoutPosition.status !== "PAID" &&
+                    (isCurrentPayout || isOverdue),
+                  );
 
                   return (
                     <div className="card-wrap" key={card.card_id}>
                       <button
-                        className={`draw-card ${card.selected ? "revealed" : ""} ${payoutPosition ? "payout-card" : ""} ${isCurrentPayout ? "payout-card-current" : ""}`}
+                        className={`draw-card ${card.selected ? "revealed" : ""} ${payoutPosition ? "payout-card" : ""} ${isCurrentPayout ? "payout-card-current" : ""} ${isOverdue ? "payout-card-overdue" : ""} ${isPaidEarly ? "payout-card-paid-early" : ""}`}
                         disabled={
                           busy ||
                           (publishedResults
@@ -541,8 +558,12 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                         {payoutPosition && (
                           <span className="payout-card-details">
                             <strong>{formatOrdinalLongDate(payoutPosition.expected_date)}</strong>
-                            {!(isCurrentPayout && payoutPosition.status === "UPCOMING") && (
-                              <span>{payoutPosition.status}</span>
+                            {isPaidEarly ? (
+                              <span>PAID EARLY</span>
+                            ) : (
+                              !(isCurrentPayout && payoutPosition.status === "UPCOMING") && (
+                                <span>{payoutPosition.status}</span>
+                              )
                             )}
                             {canViewPayoutDetails && (
                               <>
