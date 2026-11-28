@@ -455,6 +455,9 @@ tbody tr:last-child td {
   padding: 0;
   overflow: hidden;
 }
+.table-panel > .panel-heading {
+  padding: 19px 19px 0;
+}
 .row-link {
   border: 0;
   background: transparent;
