@@ -47,7 +47,7 @@ function shuffled(values) {
   return values;
 }
 
-export function initializeChama(db, { statusOn, requireRole, requireActiveMember, session, log }) {
+export function initializeChama(db, { requireRole, session, log }) {
   if (db.kind !== "postgres") {
     db.exec(`
  CREATE TABLE IF NOT EXISTS chama_cycles(
@@ -167,15 +167,20 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
         "SELECT p.member_id,m.name,m.status FROM profiles p LEFT JOIN members m ON m.id=p.member_id WHERE p.id=?",
       )
       .get(profileIdFor(user));
+  const requireLinkedMember = (user) => {
+    const member = memberOf(user);
+    if (!member?.member_id) fail(403, "A linked member account is required for Chama.");
+    return member;
+  };
   function publicCycle(c, user) {
-    const active = memberOf(user),
-      isActive = active?.member_id && active.status === "ACTIVE",
-      own = isActive
+    const member = memberOf(user),
+      isLinked = Boolean(member?.member_id),
+      own = isLinked
         ? db
             .prepare(
               "SELECT id,requested_seats,frozen_seats,confirmed_at FROM chama_participants WHERE cycle_id=? AND member_id=?",
             )
-            .get(c.id, active.member_id)
+            .get(c.id, member.member_id)
         : null;
     const view = {
       id: c.id,
@@ -198,7 +203,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
           : undefined,
     };
     if (
-      isActive &&
+      isLinked &&
       [
         "OPT_IN_CLOSED",
         "CARD_PICKING_OPEN",
@@ -222,9 +227,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
     return view;
   }
   function board(c, user) {
-    const member = memberOf(user);
-    if (!member?.member_id || member.status !== "ACTIVE")
-      fail(403, "Active membership is required to view Chama card results.");
+    const member = requireLinkedMember(user);
     if (
       ![
         "CARD_PICKING_OPEN",
@@ -285,9 +288,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
     };
   }
   function payoutRows(c, user) {
-    const member = memberOf(user);
-    if (!member?.member_id || member.status !== "ACTIVE")
-      fail(403, "Active membership is required to view the payout schedule.");
+    requireLinkedMember(user);
     const today = nairobiToday(),
       rows = db
         .prepare(
@@ -357,14 +358,6 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
           .all(id);
         if (!people.length)
           fail(409, "No members opted in. Reopen opt-in or cancel with a reason.");
-        const ineligible = people.filter(
-          (x) => statusOn(x.member_id, new Date().toISOString().slice(0, 10)) !== "ACTIVE",
-        );
-        if (ineligible.length)
-          fail(
-            409,
-            `Resolve membership eligibility for: ${ineligible.map((x) => x.name).join(", ")}.`,
-          );
         const total = people.reduce((n, x) => n + x.requested_seats, 0);
         const stamp = now();
         for (const person of people)
@@ -520,41 +513,84 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
       const name = String(p.name || "").trim();
       const first = p.first_payout_date;
       const deadline = p.opt_in_deadline;
+      const amount = Number(p.monthly_amount_per_seat);
 
       if (!name) fail(400, "Cycle name is required.");
       if (!day(first)) fail(400, "Enter a valid first payout date.");
       if (!day(deadline)) fail(400, "Enter a valid opt-in deadline.");
       if (deadline >= first) fail(400, "The opt-in deadline must be before the first payout date.");
+      if (!positive(amount)) fail(400, "Enter a positive monthly contribution per seat.");
 
       const id = randomUUID(),
         stamp = now(),
         actorId = profileIdFor(user);
-      db.prepare(
-        "INSERT INTO chama_cycles(id,name,description,notes,expected_start_date,expected_end_date,first_payout_date,opt_in_deadline,min_seats,max_seats,duration_months,state,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'DRAFT',?,?,?)",
-      ).run(id, name, "", "", first, first, first, deadline, 1, 10, 1, actorId, stamp, stamp);
-      db.prepare(
-        "INSERT INTO chama_cycle_history(cycle_id,actor_profile_id,previous_state,new_state,reason,before_json,after_json,created_at) VALUES(?,? ,NULL,?,?,?, ?,?)",
-      ).run(
-        id,
-        actorId,
-        "DRAFT",
-        "Cycle created",
-        "{}",
-        JSON.stringify({
+      db.transaction(() => {
+        db.prepare(
+          "INSERT INTO chama_cycles(id,name,description,notes,expected_start_date,expected_end_date,first_payout_date,opt_in_deadline,min_seats,max_seats,duration_months,monthly_amount_per_seat,state,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'DRAFT',?,?,?)",
+        ).run(
+          id,
           name,
-          expected_start_date: first,
-          first_payout_date: first,
-          opt_in_deadline: deadline,
+          "",
+          "",
+          first,
+          first,
+          first,
+          deadline,
+          1,
+          10,
+          1,
+          amount,
+          actorId,
+          stamp,
+          stamp,
+        );
+        db.prepare(
+          "INSERT INTO chama_cycle_history(cycle_id,actor_profile_id,previous_state,new_state,reason,before_json,after_json,created_at) VALUES(?,? ,NULL,?,?,?, ?,?)",
+        ).run(
+          id,
+          actorId,
+          "DRAFT",
+          "Cycle created",
+          "{}",
+          JSON.stringify({
+            name,
+            expected_start_date: first,
+            first_payout_date: first,
+            opt_in_deadline: deadline,
+            monthly_amount_per_seat: amount,
+            minimum_seats: 1,
+          }),
+          stamp,
+        );
+        db.prepare(
+          "UPDATE chama_cycles SET state='OPT_IN_OPEN',updated_at=? WHERE id=? AND state='DRAFT'",
+        ).run(stamp, id);
+        db.prepare(
+          "INSERT INTO chama_cycle_history(cycle_id,actor_profile_id,previous_state,new_state,reason,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
+        ).run(
+          id,
+          actorId,
+          "DRAFT",
+          "OPT_IN_OPEN",
+          "Cycle created with opt-in open",
+          JSON.stringify({ state: "DRAFT", monthly_amount_per_seat: amount }),
+          JSON.stringify({ state: "OPT_IN_OPEN", monthly_amount_per_seat: amount }),
+          stamp,
+        );
+        audit(id, user, "cycle_created", {
+          name,
+          dates: { start: first, first_payout: first, opt_in_deadline: deadline },
+          monthly_amount_per_seat: amount,
           minimum_seats: 1,
-        }),
-        stamp,
-      );
-      audit(id, user, "cycle_created", {
-        name,
-        dates: { start: first, first_payout: first, opt_in_deadline: deadline },
-        minimum_seats: 1,
-      });
-      return { id, state: "DRAFT" };
+          initial_state: "OPT_IN_OPEN",
+        });
+        audit(id, user, "state_transition", {
+          from: "DRAFT",
+          to: "OPT_IN_OPEN",
+          reason: "Cycle created with opt-in open",
+        });
+      })();
+      return { id, state: "OPT_IN_OPEN" };
     }
     let match = path.match(/^\/api\/chama\/cycles\/([0-9a-f-]+)$/);
     if (method === "DELETE" && match) {
@@ -606,9 +642,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
       const c = existingCycle(user, match[1]);
       if (c.state !== "OPT_IN_OPEN") fail(409, "Opt-in is not open.");
       if (nairobiToday() > c.opt_in_deadline) fail(409, "The opt-in deadline has passed.");
-      const { member_id: memberId } = requireActiveMember(user);
-      if (statusOn(memberId, new Date().toISOString().slice(0, 10)) !== "ACTIVE")
-        fail(403, "Only active Royal Barks members may opt in.");
+      const { member_id: memberId } = requireLinkedMember(user);
       const seats = Number(p.seats),
         confirmed = p.confirmed === true;
       if (!Number.isInteger(seats) || seats < c.min_seats || seats > c.max_seats)
@@ -798,9 +832,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
       const id = match[1],
         c = existingCycle(user, id);
       if (c.state !== "CARD_PICKING_OPEN") fail(409, "Card picking is closed.");
-      const { member_id: memberId } = requireActiveMember(user);
-      if (statusOn(memberId, new Date().toISOString().slice(0, 10)) !== "ACTIVE")
-        fail(403, "Only an active member may select cards.");
+      const { member_id: memberId } = requireLinkedMember(user);
       const part = db
         .prepare("SELECT * FROM chama_participants WHERE cycle_id=? AND member_id=?")
         .get(id, memberId);
@@ -936,8 +968,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
     match = path.match(/^\/api\/chama\/cycles\/([0-9a-f-]+)\/events$/);
     if (method === "GET" && match) {
       const c = existingCycle(user, match[1]);
-      if (!memberOf(user)?.member_id || memberOf(user).status !== "ACTIVE")
-        fail(403, "Active membership is required for live Chama updates.");
+      requireLinkedMember(user);
       if (
         ![
           "CARD_PICKING_OPEN",
@@ -957,7 +988,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
       res.write(`event: ready\ndata: ${JSON.stringify(board(c, user))}\n\n`);
       const send = () => {
         const live = memberOf(user);
-        if (!live?.member_id || live.status !== "ACTIVE") {
+        if (!live?.member_id) {
           res.end();
           return;
         }

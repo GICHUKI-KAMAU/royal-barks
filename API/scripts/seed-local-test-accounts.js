@@ -30,11 +30,15 @@ const accounts = [
     email: "test.treasurer@royalbarks.test",
     displayName: "TEST Treasurer",
     role: "TREASURER",
+    memberName: "TEST TREASURER",
+    memberStatus: "DORMANT",
   },
   {
     email: "test.coordinator@royalbarks.test",
     displayName: "TEST Chama Coordinator",
     role: "CHAMA_COORDINATOR",
+    memberName: "TEST CHAMA COORDINATOR",
+    memberStatus: "DORMANT",
   },
 ];
 
@@ -107,18 +111,19 @@ async function assertAccountsNotSeeded(client) {
 
 async function createMember(client, account, timestamp, effectiveDate) {
   if (!account.memberName) return null;
+  const status = account.memberStatus || "ACTIVE";
 
   const member = await client.query(
-    "INSERT INTO public.members(name,status,created_at) VALUES($1,'ACTIVE',$2) RETURNING id",
-    [account.memberName, timestamp],
+    "INSERT INTO public.members(name,status,created_at) VALUES($1,$2,$3) RETURNING id",
+    [account.memberName, status, timestamp],
   );
   const memberId = member.rows[0].id;
 
   await client.query(
     `INSERT INTO public.status_history
       (member_id,previous_status,new_status,effective_date,reason,official,created_at)
-     VALUES($1,'STATUS TO CONFIRM','ACTIVE',$2,'Local access testing','test-seed',$3)`,
-    [memberId, effectiveDate, timestamp],
+     VALUES($1,'STATUS TO CONFIRM',$2,$3,'Local access testing','test-seed',$4)`,
+    [memberId, status, effectiveDate, timestamp],
   );
 
   return memberId;

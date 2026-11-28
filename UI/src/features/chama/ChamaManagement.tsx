@@ -10,6 +10,7 @@ interface CycleFormState {
   name: string;
   first_payout_date: string;
   opt_in_deadline: string;
+  monthly_amount_per_seat: string;
 }
 
 type CycleField = keyof CycleFormState;
@@ -32,7 +33,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
-    [rate, setRate] = useState(""),
     [seats, setSeats] = useState("1"),
     [confirmed, setConfirmed] = useState(false),
     [reason, setReason] = useState(""),
@@ -48,10 +48,11 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
       name: "",
       first_payout_date: "",
       opt_in_deadline: "",
+      monthly_amount_per_seat: "",
     }),
     [fieldErrors, setFieldErrors] = useState<Partial<Record<CycleField, string>>>({});
   const coordinator = user.roles.some((role) => ["CHAMA_COORDINATOR", "ADMIN"].includes(role)),
-    activeMember = user.member?.status === "ACTIVE";
+    linkedMember = Boolean(user.member?.id);
   const [correctionFor, setCorrectionFor] = useState<ChamaBoard["cards"][number] | null>(null);
   const refresh = useCallback(
     async (id = selected) => {
@@ -141,6 +142,12 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     if (!form.name.trim()) errors.name = "Enter a cycle name.";
     if (!form.first_payout_date) errors.first_payout_date = "Choose the first payout date.";
     if (!form.opt_in_deadline) errors.opt_in_deadline = "Choose the opt-in deadline.";
+    if (
+      !Number.isFinite(Number(form.monthly_amount_per_seat)) ||
+      Number(form.monthly_amount_per_seat) <= 0
+    ) {
+      errors.monthly_amount_per_seat = "Enter a positive monthly contribution per seat.";
+    }
 
     if (
       !errors.first_payout_date &&
@@ -160,14 +167,20 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               ? "First payout date"
               : key === "opt_in_deadline"
                 ? "Opt-in deadline"
-                : "Cycle name",
+                : key === "monthly_amount_per_seat"
+                  ? "Monthly contribution per seat"
+                  : "Cycle name",
           )
           .join(", ")}.`,
       );
       return;
     }
 
-    await act("/chama/cycles", form, "Cycle created.");
+    await act(
+      "/chama/cycles",
+      { ...form, monthly_amount_per_seat: Number(form.monthly_amount_per_seat) },
+      "Cycle created.",
+    );
     setFieldErrors({});
   };
   const transition = async (to_state: string) => {
@@ -182,7 +195,9 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
       {
         to_state,
         reason: reason || `Coordinator moved cycle to ${to_state}.`,
-        ...(to_state === "OPT_IN_OPEN" ? { monthly_amount_per_seat: Number(rate) } : {}),
+        ...(to_state === "OPT_IN_OPEN"
+          ? { monthly_amount_per_seat: Number(cycle.monthly_amount_per_seat) }
+          : {}),
       },
       `Cycle moved to ${to_state.replaceAll("_", " ")}.`,
     );
@@ -250,6 +265,8 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
       <span>{label}</span>
       <input
         type={type}
+        min={type === "number" ? "0.01" : undefined}
+        step={type === "number" ? "0.01" : undefined}
         value={form[key]}
         aria-invalid={Boolean(fieldErrors[key])}
         aria-describedby={fieldErrors[key] ? `${key}-error` : undefined}
@@ -319,14 +336,16 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
             {field("CYCLE NAME", "name")}
             {field("FIRST PAYOUT DATE", "first_payout_date", "date")}
             {field("OPT-IN DEADLINE", "opt_in_deadline", "date")}
+            {field("MONTHLY CONTRIBUTION PER SEAT (KSH)", "monthly_amount_per_seat", "number")}
             <div className="notice wide">
               Expected start is the first payout date. One seat is one monthly payout; the cycle
               length and end date are calculated from the confirmed seats when opt-in closes.
-              Minimum seats per participant is fixed at one.
+              Minimum seats per participant is fixed at one. Creating the cycle opens opt-in with
+              this contribution amount.
             </div>
             <div className="invite-action">
               <button className="btn primary" disabled={busy}>
-                Create draft
+                Create cycle and open opt-in
               </button>
             </div>
           </form>
@@ -400,16 +419,10 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
           </article>
           {coordinator && cycle.state === "DRAFT" && (
             <article className="panel chama-control">
-              <Field label="MONTHLY CONTRIBUTION PER SEAT (KSH)">
-                <input
-                  type="number"
-                  min="1"
-                  step="0.01"
-                  value={rate}
-                  onChange={(e) => setRate(e.target.value)}
-                  placeholder="Enter approved amount"
-                />
-              </Field>
+              <p>
+                Open opt-in with a monthly contribution of{" "}
+                <b>{kes(Number(cycle.monthly_amount_per_seat || 0))}</b> per seat.
+              </p>
               <Field label="REASON">
                 <input
                   value={reason}
@@ -419,14 +432,14 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               </Field>
               <button
                 className="btn primary"
-                disabled={busy || !Number(rate)}
+                disabled={busy || !Number(cycle.monthly_amount_per_seat)}
                 onClick={() => transition("OPT_IN_OPEN")}
               >
                 Open opt-in
               </button>
             </article>
           )}
-          {cycle.state === "OPT_IN_OPEN" && activeMember && (
+          {cycle.state === "OPT_IN_OPEN" && linkedMember && (
             <article className="panel chama-control">
               <h3>Choose your seats</h3>
               <p>

@@ -50,6 +50,21 @@ export function UserManagement({ user, members }: { user: AuthenticatedUser; mem
       setError((e as Error).message);
     }
   };
+  const changeMemberLink = async (id: number, memberId: string) => {
+    setError("");
+    setMessage("");
+
+    try {
+      await api(`/users/${id}/member-link`, {
+        method: "POST",
+        body: JSON.stringify({ member_id: memberId ? Number(memberId) : null }),
+      });
+      setMessage("Member link updated.");
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   const accountAction = async (id: number, action: "suspend" | "reactivate") => {
     setError("");
     try {
@@ -172,9 +187,19 @@ export function UserManagement({ user, members }: { user: AuthenticatedUser; mem
                     </small>
                   </td>
                   <td>
-                    {u.member_id
-                      ? members.find((m) => m.id === u.member_id)?.name || `Member #${u.member_id}`
-                      : "Not linked"}
+                    <select
+                      aria-label={`Link member to ${u.display_name}`}
+                      value={u.member_id ?? ""}
+                      disabled={busy || u.id === user.id}
+                      onChange={(event) => changeMemberLink(u.id, event.target.value)}
+                    >
+                      <option value="">No member linked</option>
+                      {members.map((member) => (
+                        <option key={member.id} value={member.id}>
+                          {member.name} · {member.status}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                   <td>{u.account_status}</td>
                   <td>{u.roles.join(", ")}</td>

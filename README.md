@@ -146,7 +146,7 @@ The Supabase schema and RLS migrations are applied to project `xotlbfjfqbrbtpguj
 
 The browser uses `UI/src/services/apiClient.ts`, which prefixes requests with `VITE_API_BASE_URL`, sends the HttpOnly cookie, and maps expired sessions to the login flow. Vite proxies `/api` to `API_PROXY_TARGET` during development. API authentication, member scoping, and role checks are implemented in `API/src/auth.js` and `API/src/server.js`; protected routes do not trust frontend visibility or submitted role IDs.
 
-The UI navigation shows all module names while the server limits records and actions by role. The financial ledger keeps imported opening balances separate from new payments and obligations. Chama records remain separate from ordinary Royal Barks finances.
+The UI navigation shows all module names while the server limits records and actions by role. The financial ledger keeps imported opening balances separate from new payments and obligations. Chama records remain separate from ordinary Royal Barks finances. `ACTIVE`, `DORMANT`, and `STATUS TO CONFIRM` affect ordinary monthly contribution eligibility only; Chama participation and viewing require an authenticated account linked to a member, regardless of membership status.
 
 ## Current implementation notes
 
