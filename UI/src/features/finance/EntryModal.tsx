@@ -19,7 +19,6 @@ interface EntryFormState {
   month: string;
   meeting_date: string;
   title: string;
-  official: string;
   contribution: number;
   statement_date: string;
   source: string;
@@ -61,7 +60,6 @@ export function EntryModal({
       month: today.slice(0, 7),
       meeting_date: today,
       title: "Member meeting",
-      official: "",
       contribution: 500,
       statement_date: "2026-04-30",
       source: "April 2026 financial statement",
@@ -124,8 +122,7 @@ export function EntryModal({
           { ...form, amount: +form.amount },
           "Monthly obligations generated for eligible members.",
         );
-      if (type === "meeting")
-        return await submit("/meetings", { ...form, official: form.official }, "Meeting recorded.");
+      if (type === "meeting") return await submit("/meetings", form, "Meeting recorded.");
       const parsed = parseFinancialCsv(form.csvtext);
       if (!parsed.rows.length) throw Error("Add or upload a CSV with member rows.");
       const data = {
@@ -177,7 +174,7 @@ export function EntryModal({
               ? "Attendance is separate from the KSh 500 contribution obligation."
               : type === "obligation"
                 ? "Food eligibility must be confirmed for each manually recorded food obligation."
-                : "Financial records are dated and attributed to an official."}
+                : "Financial records are dated and attributed to your signed-in account."}
         </p>
         {["payment", "obligation"].includes(type) && (
           <>
@@ -211,7 +208,6 @@ export function EntryModal({
                 "",
                 "date",
               )}
-              {field("AUTHORIZED OFFICIAL", "official")}
               {field("NOTE", "note", "Optional", "text", false)}
             </div>
             {type === "obligation" && form.category === "food" && (
@@ -231,7 +227,6 @@ export function EntryModal({
           <div className="form-grid">
             {field("MONTH", "month", "", "month")}
             {field("MONTHLY CONTRIBUTION (KSH)", "amount", "1000", "number")}
-            {field("AUTHORIZED OFFICIAL", "official")}
           </div>
         )}
         {type === "meeting" && (
@@ -240,7 +235,6 @@ export function EntryModal({
               {field("MEETING DATE", "meeting_date", "", "date")}
               {field("TITLE", "title")}
               {field("KSH 500 CONTRIBUTION", "contribution", "500", "number")}
-              {field("AUTHORIZED OFFICIAL", "official")}
             </div>
             <div className="attendance-editor">
               <b>Attendance</b>
