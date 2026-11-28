@@ -289,10 +289,7 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
   const stageActions: Record<string, Array<[string, string]>> = {
     DRAFT: [["OPT_IN_OPEN", "Open opt-in"]],
     OPT_IN_OPEN: [["OPT_IN_CLOSED", "Close opt-in"]],
-    OPT_IN_CLOSED: [
-      ["OPT_IN_OPEN", "Reopen opt-in"],
-      ["CARD_PICKING_OPEN", "Open card picking"],
-    ],
+    OPT_IN_CLOSED: [["OPT_IN_OPEN", "Reopen opt-in"]],
     CARD_PICKING_OPEN: [["CARD_PICKING_CLOSED", "Close card picking"]],
     CARD_PICKING_CLOSED: [["RESULTS_REVEALED", "Reveal results"]],
     RESULTS_REVEALED: [["PAYOUTS_IN_PROGRESS", "Begin payouts"]],
@@ -370,6 +367,15 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                       onClick={() => setConfirmDraftDelete(true)}
                     >
                       Delete draft
+                    </button>
+                  )}
+                  {cycle.state === "OPT_IN_CLOSED" && (
+                    <button
+                      className="btn primary"
+                      disabled={busy || (cycle.participant_count || 0) === 0}
+                      onClick={() => transition("CARD_PICKING_OPEN")}
+                    >
+                      Open card picking
                     </button>
                   )}
                   <button className="btn" onClick={() => refresh(cycle.id)}>
@@ -517,9 +523,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                         deadline.
                       </p>
                     )}
-                  {to === "CARD_PICKING_OPEN" && (
-                    <p>Opt-in is closed and participant seat counts are frozen.</p>
-                  )}
                   {to === "CARD_PICKING_CLOSED" && (
                     <p>Close only after every frozen seat has selected a distinct card.</p>
                   )}
