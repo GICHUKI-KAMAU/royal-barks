@@ -506,12 +506,14 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
             <div className="chama-controls">
               {(stageActions[cycle.state] || []).map(([to, label]) => (
                 <div className="chama-control" key={to}>
-                  {to === "OPT_IN_OPEN" && cycle.state === "OPT_IN_CLOSED" && (
-                    <p>
-                      No participants registered. Reopen the opt-in period with an optional new
-                      deadline.
-                    </p>
-                  )}
+                  {to === "OPT_IN_OPEN" &&
+                    cycle.state === "OPT_IN_CLOSED" &&
+                    cycle.participant_count === 0 && (
+                      <p>
+                        No participants registered. Reopen the opt-in period with an optional new
+                        deadline.
+                      </p>
+                    )}
                   {to === "CARD_PICKING_OPEN" && (
                     <p>Opt-in is closed and participant seat counts are frozen.</p>
                   )}
@@ -551,7 +553,7 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                       !reason.trim() ||
                       (to === "OPT_IN_OPEN" &&
                         cycle.state === "OPT_IN_CLOSED" &&
-                        Boolean(cycle.participant_count))
+                        (cycle.participant_count || 0) > 0)
                     }
                     onClick={() => transition(to)}
                   >

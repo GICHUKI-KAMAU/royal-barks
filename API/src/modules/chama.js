@@ -174,6 +174,7 @@ export function initializeChama(db, { requireRole, session, log }) {
   };
   function publicCycle(c, user) {
     const member = memberOf(user),
+      coordinator = user.roles.some((r) => COORDINATORS.includes(r)),
       isLinked = Boolean(member?.member_id),
       own = isLinked
         ? db
@@ -198,12 +199,12 @@ export function initializeChama(db, { requireRole, session, log }) {
       created_at: c.created_at,
       own_registration: c.state === "OPT_IN_OPEN" ? own || null : undefined,
       participant_count:
-        c.state === "OPT_IN_OPEN" && user.roles.some((r) => COORDINATORS.includes(r))
+        c.state !== "DRAFT" && coordinator
           ? db.prepare("SELECT COUNT(*) n FROM chama_participants WHERE cycle_id=?").get(c.id).n
           : undefined,
     };
     if (
-      isLinked &&
+      (isLinked || coordinator) &&
       [
         "OPT_IN_CLOSED",
         "CARD_PICKING_OPEN",
