@@ -37,6 +37,7 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     [confirmed, setConfirmed] = useState(false),
     [reason, setReason] = useState(""),
     [payoutTarget, setPayoutTarget] = useState<ChamaPayout | null>(null),
+    [confirmDraftDelete, setConfirmDraftDelete] = useState(false),
     [payoutForm, setPayoutForm] = useState<PayoutFormState>({
       actual_date: today,
       amount_paid: "",
@@ -225,6 +226,25 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     );
     setPayoutTarget(null);
   };
+  const deleteDraft = async () => {
+    if (!cycle) return;
+
+    setBusy(true);
+    setError("");
+    setMessage("");
+
+    try {
+      await api(`/chama/cycles/${cycle.id}`, { method: "DELETE" });
+      setConfirmDraftDelete(false);
+      setCycle(null);
+      setMessage("Draft cycle deleted.");
+      await refresh("");
+    } catch (requestError) {
+      setError((requestError as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const field = (label: string, key: CycleField, type = "text") => (
     <label className={`field ${fieldErrors[key] ? "invalid" : ""}`}>
       <span>{label}</span>
@@ -321,9 +341,19 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                 <h2>{cycle.name}</h2>
               </div>
               {coordinator && (
-                <button className="btn" onClick={() => refresh(cycle.id)}>
-                  Refresh
-                </button>
+                <div className="heading-actions">
+                  {cycle.state === "DRAFT" && (
+                    <button
+                      className="btn danger-button"
+                      onClick={() => setConfirmDraftDelete(true)}
+                    >
+                      Delete draft
+                    </button>
+                  )}
+                  <button className="btn" onClick={() => refresh(cycle.id)}>
+                    Refresh
+                  </button>
+                </div>
               )}
             </div>
             <div className="chama-stats">
@@ -730,6 +760,35 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {confirmDraftDelete && cycle && (
+        <div className="overlay">
+          <section className="dialog" role="alertdialog" aria-labelledby="delete-draft-title">
+            <h2 id="delete-draft-title">Delete this draft cycle?</h2>
+            <p className="dialog-sub">
+              “{cycle.name}” will be removed from the cycle list. The audit record will be retained.
+              Only drafts without participants or cards can be deleted.
+            </p>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => setConfirmDraftDelete(false)}
+              >
+                Keep draft
+              </button>
+              <button
+                type="button"
+                className="btn danger-button"
+                disabled={busy}
+                onClick={deleteDraft}
+              >
+                {busy ? "Deleting…" : "Delete draft"}
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>

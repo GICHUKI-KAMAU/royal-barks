@@ -56,7 +56,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
    min_seats INTEGER NOT NULL CHECK(min_seats>0),max_seats INTEGER NOT NULL CHECK(max_seats>=min_seats),duration_months INTEGER NOT NULL CHECK(duration_months>0),
    monthly_amount_per_seat REAL CHECK(monthly_amount_per_seat IS NULL OR monthly_amount_per_seat>0),
    state TEXT NOT NULL CHECK(state IN ('DRAFT','OPT_IN_OPEN','OPT_IN_CLOSED','CARD_PICKING_OPEN','CARD_PICKING_CLOSED','RESULTS_REVEALED','PAYOUTS_IN_PROGRESS','COMPLETED','CANCELLED')),
-   created_by INTEGER NOT NULL REFERENCES profiles(id),created_at TEXT NOT NULL,updated_at TEXT NOT NULL
+   created_by INTEGER NOT NULL REFERENCES profiles(id),deleted_at TEXT,deleted_by INTEGER REFERENCES profiles(id),created_at TEXT NOT NULL,updated_at TEXT NOT NULL
  );
  CREATE TABLE IF NOT EXISTS chama_participants(
    id TEXT PRIMARY KEY,cycle_id TEXT NOT NULL REFERENCES chama_cycles(id),member_id INTEGER NOT NULL REFERENCES members(id),
@@ -106,6 +106,13 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
  CREATE INDEX IF NOT EXISTS chama_cards_cycle_position_idx ON chama_cards(cycle_id,display_position);
  CREATE INDEX IF NOT EXISTS chama_payouts_cycle_date_idx ON chama_payouts(cycle_id,expected_date);
  `);
+    const cycleColumns = db.prepare("PRAGMA table_info(chama_cycles)").all();
+    if (!cycleColumns.some((column) => column.name === "deleted_at")) {
+      db.exec("ALTER TABLE chama_cycles ADD COLUMN deleted_at TEXT");
+    }
+    if (!cycleColumns.some((column) => column.name === "deleted_by")) {
+      db.exec("ALTER TABLE chama_cycles ADD COLUMN deleted_by INTEGER REFERENCES profiles(id)");
+    }
     if (
       !db
         .prepare("PRAGMA table_info(chama_payouts)")
@@ -133,13 +140,10 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
     db.prepare(
       "INSERT INTO chama_audit_events(cycle_id,actor_profile_id,action,details_json,created_at) VALUES(?,?,?,?,?)",
     ).run(cycleId || null, actorId, action, JSON.stringify(details || {}), stamp);
-    log?.(
-      `chama_${action}`,
-      String(actorId || "system"),
-      "chama_cycle",
-      cycleId || null,
-      details || {},
-    );
+    log?.(`chama_${action}`, String(actorId || "system"), "chama_cycle", null, {
+      ...(details || {}),
+      cycle_id: cycleId || null,
+    });
   };
   function profileIdFor(user) {
     const userId = String(user?.id ?? "");
@@ -155,7 +159,8 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
     if (!profile) fail(401, "Your account profile could not be resolved.");
     return Number(profile.id);
   }
-  const cycle = (id) => db.prepare("SELECT * FROM chama_cycles WHERE id=?").get(id);
+  const cycle = (id) =>
+    db.prepare("SELECT * FROM chama_cycles WHERE id=? AND deleted_at IS NULL").get(id);
   const memberOf = (user) =>
     db
       .prepare(
@@ -507,7 +512,7 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
     const list = "/api/chama/cycles";
     if (method === "GET" && path === list)
       return db
-        .prepare("SELECT * FROM chama_cycles ORDER BY created_at DESC")
+        .prepare("SELECT * FROM chama_cycles WHERE deleted_at IS NULL ORDER BY created_at DESC")
         .all()
         .map((c) => publicCycle(c, user));
     if (method === "POST" && path === list) {
@@ -552,6 +557,44 @@ export function initializeChama(db, { statusOn, requireRole, requireActiveMember
       return { id, state: "DRAFT" };
     }
     let match = path.match(/^\/api\/chama\/cycles\/([0-9a-f-]+)$/);
+    if (method === "DELETE" && match) {
+      requireRole(user, COORDINATORS);
+      const id = match[1];
+      const c = existingCycle(user, id);
+
+      if (c.state !== "DRAFT") fail(409, "Only draft cycles can be deleted.");
+
+      const activity = db
+        .prepare(
+          `SELECT
+            (SELECT COUNT(*) FROM chama_participants WHERE cycle_id=?) participants,
+            (SELECT COUNT(*) FROM chama_cards WHERE cycle_id=?) cards`,
+        )
+        .get(id, id);
+
+      if (activity.participants > 0 || activity.cards > 0) {
+        fail(409, "A draft with participants or cards cannot be deleted.");
+      }
+
+      const deletedAt = now();
+      const actorId = profileIdFor(user);
+      db.transaction(() => {
+        const result = db
+          .prepare(
+            "UPDATE chama_cycles SET deleted_at=?,deleted_by=?,updated_at=? WHERE id=? AND state='DRAFT' AND deleted_at IS NULL",
+          )
+          .run(deletedAt, actorId, deletedAt, id);
+
+        if (result.changes !== 1) {
+          fail(409, "This cycle is no longer an active draft.");
+        }
+
+        audit(id, user, "draft_deleted", { name: c.name, deleted_at: deletedAt });
+      })();
+
+      events.emit(id, { event: "draft_deleted" });
+      return { ok: true };
+    }
     if (method === "GET" && match) {
       const c = existingCycle(user, match[1]);
       return publicCycle(c, user);
