@@ -145,6 +145,35 @@ export function initializeChama(db, { requireRole, session, log }) {
       cycle_id: cycleId || null,
     });
   };
+  const recordStateTransition = (id, actor, from, to, reason, before, after, stamp = now()) => {
+    db.prepare(
+      "INSERT INTO chama_cycle_history(cycle_id,actor_profile_id,previous_state,new_state,reason,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
+    ).run(
+      id,
+      profileIdFor(actor),
+      from,
+      to,
+      reason,
+      JSON.stringify(before),
+      JSON.stringify(after),
+      stamp,
+    );
+    audit(id, actor, "state_transition", { from, to, reason });
+  };
+  const cardPickingIsComplete = (id) => {
+    const tally = db
+      .prepare(
+        "SELECT (SELECT COUNT(*) FROM chama_cards WHERE cycle_id=?) cards,(SELECT COUNT(*) FROM chama_selections WHERE cycle_id=?) selected",
+      )
+      .get(id, id);
+    const incompleteParticipant = db
+      .prepare(
+        "SELECT 1 FROM chama_participants p WHERE p.cycle_id=? AND p.frozen_seats<>(SELECT COUNT(*) FROM chama_selections s WHERE s.participant_id=p.id) LIMIT 1",
+      )
+      .get(id);
+
+    return tally.cards > 0 && tally.cards === tally.selected && !incompleteParticipant;
+  };
   function profileIdFor(user) {
     const userId = String(user?.id ?? "");
 
@@ -323,15 +352,15 @@ export function initializeChama(db, { requireRole, session, log }) {
     const c = existingCycle(user, id),
       to = String(p.to_state || ""),
       submittedReason = String(p.reason || "").trim(),
-      reason =
-        submittedReason || (to === "CARD_PICKING_OPEN" ? "Coordinator opened card picking." : "");
+      automaticReasons = { CARD_PICKING_OPEN: "Coordinator opened card picking." },
+      reason = submittedReason || automaticReasons[to] || "";
     if (!STATES.includes(to) || !reason)
       fail(400, "Choose a valid next state and provide a reason.");
     const transitions = {
       DRAFT: ["OPT_IN_OPEN", "CANCELLED"],
       OPT_IN_OPEN: ["OPT_IN_CLOSED", "CANCELLED"],
       OPT_IN_CLOSED: ["OPT_IN_OPEN", "CARD_PICKING_OPEN", "CANCELLED"],
-      CARD_PICKING_OPEN: ["CARD_PICKING_CLOSED", "CANCELLED"],
+      CARD_PICKING_OPEN: ["CANCELLED"],
       CARD_PICKING_CLOSED: ["RESULTS_REVEALED", "CANCELLED"],
       RESULTS_REVEALED: ["PAYOUTS_IN_PROGRESS", "CANCELLED"],
       PAYOUTS_IN_PROGRESS: ["COMPLETED", "CANCELLED"],
@@ -399,17 +428,7 @@ export function initializeChama(db, { requireRole, session, log }) {
         );
       }
       if (to === "CARD_PICKING_CLOSED") {
-        const tally = db
-          .prepare(
-            "SELECT (SELECT COUNT(*) FROM chama_cards WHERE cycle_id=?) cards,(SELECT COUNT(*) FROM chama_selections WHERE cycle_id=?) selected",
-          )
-          .get(id, id);
-        const bad = db
-          .prepare(
-            "SELECT 1 FROM chama_participants p WHERE p.cycle_id=? AND (p.frozen_seats<>(SELECT COUNT(*) FROM chama_selections s WHERE s.participant_id=p.id)) LIMIT 1",
-          )
-          .get(id);
-        if (tally.cards === 0 || tally.cards !== tally.selected || bad)
+        if (!cardPickingIsComplete(id))
           fail(
             409,
             "Picking is incomplete: every card and every frozen seat must be selected exactly once.",
@@ -483,19 +502,7 @@ export function initializeChama(db, { requireRole, session, log }) {
         to !== "RESULTS_REVEALED"
       )
         db.prepare("UPDATE chama_cycles SET state=?,updated_at=? WHERE id=?").run(to, stamp, id);
-      db.prepare(
-        "INSERT INTO chama_cycle_history(cycle_id,actor_profile_id,previous_state,new_state,reason,before_json,after_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
-      ).run(
-        id,
-        profileIdFor(user),
-        c.state,
-        to,
-        reason,
-        JSON.stringify(before),
-        JSON.stringify(after),
-        stamp,
-      );
-      audit(id, user, "state_transition", { from: c.state, to, reason });
+      recordStateTransition(id, user, c.state, to, reason, before, after, stamp);
       return { id, state: to };
     });
     const result = work.immediate();
@@ -883,11 +890,41 @@ export function initializeChama(db, { requireRole, session, log }) {
               official_number: card.official_number,
               member_id: memberId,
             });
+            const autoClosed = cardPickingIsComplete(id);
+
+            if (autoClosed) {
+              const closedAt = now();
+              const cardCount = db
+                .prepare("SELECT COUNT(*) n FROM chama_cards WHERE cycle_id=?")
+                .get(id).n;
+              const updated = db
+                .prepare(
+                  "UPDATE chama_cycles SET state='CARD_PICKING_CLOSED',updated_at=? WHERE id=? AND state='CARD_PICKING_OPEN'",
+                )
+                .run(closedAt, id);
+
+              if (updated.changes !== 1) {
+                fail(409, "Card picking has already closed.");
+              }
+
+              recordStateTransition(
+                id,
+                user,
+                "CARD_PICKING_OPEN",
+                "CARD_PICKING_CLOSED",
+                "All frozen seats selected a card; card picking closed automatically.",
+                { state: "CARD_PICKING_OPEN" },
+                { state: "CARD_PICKING_CLOSED", card_count: cardCount },
+                closedAt,
+              );
+            }
+
             return {
               ok: true,
               official_number: card.official_number,
               selected_by: part.member_name_snapshot || memberOf(user).name,
               selected_at: stamp,
+              auto_closed: autoClosed,
             };
           })
           .immediate();

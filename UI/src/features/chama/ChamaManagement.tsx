@@ -300,7 +300,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     DRAFT: [["OPT_IN_OPEN", "Open opt-in"]],
     OPT_IN_OPEN: [["OPT_IN_CLOSED", "Close opt-in"]],
     OPT_IN_CLOSED: [["OPT_IN_OPEN", "Reopen opt-in"]],
-    CARD_PICKING_OPEN: [["CARD_PICKING_CLOSED", "Close card picking"]],
     CARD_PICKING_CLOSED: [["RESULTS_REVEALED", "Reveal results"]],
     RESULTS_REVEALED: [["PAYOUTS_IN_PROGRESS", "Begin payouts"]],
     PAYOUTS_IN_PROGRESS: [["COMPLETED", "Complete cycle"]],
@@ -533,9 +532,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                         deadline.
                       </p>
                     )}
-                  {to === "CARD_PICKING_CLOSED" && (
-                    <p>Close only after every frozen seat has selected a distinct card.</p>
-                  )}
                   {to === "RESULTS_REVEALED" && (
                     <p>Publish payout order by official card number from 1 to N.</p>
                   )}
@@ -609,6 +605,11 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                   {board.own.picked}/{board.own.seats} of your picks
                 </span>
               </div>
+              {cycle.state === "CARD_PICKING_OPEN" && (
+                <div className="notice">
+                  Card picking closes automatically after every confirmed seat has selected a card.
+                </div>
+              )}
               {correctionFor && (
                 <div className="notice">
                   Choose a replacement card for {correctionFor.selected_by} · card{" "}
