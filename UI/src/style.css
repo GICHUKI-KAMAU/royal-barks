@@ -275,6 +275,199 @@ h3 {
   grid-template-columns: 1.55fr 1fr;
   gap: 15px;
 }
+.dashboard-chart-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr);
+  gap: 15px;
+  margin-bottom: 16px;
+}
+.dashboard-chart-card {
+  min-width: 0;
+  min-height: 265px;
+  overflow: hidden;
+}
+.dashboard-chart-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.dashboard-chart-heading h2 {
+  color: var(--navy);
+}
+.dashboard-chart-heading p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.chart-heading-mark {
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #edf5ef;
+  color: var(--green);
+  font-size: 15px;
+}
+.membership-chart-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 14px;
+  min-height: 170px;
+}
+.membership-donut {
+  width: min(46%, 175px);
+  overflow: visible;
+}
+.donut-total {
+  fill: var(--navy);
+  font: 800 25px Manrope;
+}
+.donut-caption {
+  fill: var(--muted);
+  font: 10px "DM Sans";
+}
+.chart-legend {
+  display: grid;
+  gap: 14px;
+  min-width: 145px;
+}
+.chart-legend-row,
+.chart-legend-label {
+  display: flex;
+  align-items: center;
+}
+.chart-legend-row {
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 10px;
+  color: #536257;
+}
+.chart-legend-label {
+  gap: 8px;
+}
+.chart-legend-label i,
+.trend-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+.chart-legend-row b {
+  color: var(--navy);
+  font: 700 12px Manrope;
+}
+.trend-legend {
+  display: flex;
+  justify-content: flex-end;
+  gap: 15px;
+  margin: -3px 5px 3px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.trend-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.payments-dot,
+.chart-point-payments {
+  background: var(--green);
+  fill: var(--green);
+}
+.obligations-dot,
+.chart-point-obligations {
+  background: var(--gold);
+  fill: var(--gold);
+}
+.activity-chart {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.chart-grid-line {
+  stroke: #e9edf0;
+  stroke-dasharray: 3 4;
+}
+.chart-axis-label {
+  fill: #89939e;
+  font: 9px "DM Sans";
+}
+.chart-line {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chart-line-payments {
+  stroke: var(--green);
+}
+.chart-line-obligations {
+  stroke: var(--gold);
+}
+.chart-point-payments,
+.chart-point-obligations {
+  stroke: #fff;
+  stroke-width: 2;
+}
+.chart-footnote {
+  margin-top: 1px;
+  color: #879188;
+  font-size: 9px;
+  line-height: 1.5;
+}
+.amount-chart-list {
+  display: grid;
+  gap: 17px;
+  padding-top: 3px;
+}
+.amount-chart-row {
+  display: grid;
+  gap: 7px;
+}
+.amount-chart-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #526056;
+  font-size: 10px;
+}
+.amount-chart-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.amount-chart-label b {
+  flex: 0 0 auto;
+  color: var(--navy);
+  font: 700 10px Manrope;
+}
+.amount-chart-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #eff2f0;
+}
+.amount-chart-bar {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  transition: width 0.3s ease;
+}
+.chart-empty-state {
+  display: grid;
+  min-height: 160px;
+  place-items: center;
+  padding: 20px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: center;
+}
 .panel {
   padding: 19px;
 }
@@ -909,6 +1102,17 @@ tbody tr:last-child td {
   color: #236343;
   font-weight: 700;
   font-size: 9px;
+}
+@media (max-width: 720px) {
+  .dashboard-chart-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dashboard-chart-card {
+    min-height: 245px;
+  }
+  .membership-chart-content {
+    justify-content: space-evenly;
+  }
 }
 :root {
   --navy: #18283b;

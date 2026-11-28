@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
   BadgeCheck,
   Banknote,
   CalendarDays,
@@ -46,6 +44,7 @@ import { ChamaManagement } from "./features/chama/ChamaManagement";
 import { UserManagement } from "./features/users/UserManagement";
 import { MemberModal } from "./features/members/MemberModal";
 import { EntryModal } from "./features/finance/EntryModal";
+import { DashboardCharts } from "./features/dashboard/DashboardCharts";
 
 const kes = formatKes;
 const dateKE = formatKenyanDate;
@@ -217,32 +216,6 @@ function App() {
   const canViewGroupFinances = Boolean(
     user?.roles.some((role) => ["TREASURER", "ADMIN"].includes(role)),
   );
-  const cards = [
-    [
-      "Active members",
-      String(dash?.members.active || 0),
-      `${dash?.members.total || 0} members on record`,
-      Users,
-    ],
-    [
-      "New payments",
-      canViewGroupFinances ? kes(dash?.new_paid || 0) : "Restricted",
-      "Recorded transactions",
-      ArrowDownLeft,
-    ],
-    [
-      "New obligations",
-      canViewGroupFinances ? kes(dash?.new_obligations || 0) : "Restricted",
-      "Generated and recorded",
-      ArrowUpRight,
-    ],
-    [
-      "Opening arrears",
-      canViewGroupFinances ? kes(dash?.opening_arrears || 0) : "Restricted",
-      "Historical balances kept separate",
-      Banknote,
-    ],
-  ] as const;
   if (authLoading)
     return (
       <div className="auth-screen">
@@ -381,110 +354,117 @@ function App() {
             <div className="loading">Loading finance workspace</div>
           ) : page === "Dashboard" ? (
             <>
-              <div className="stat-grid">
-                {cards.map(([label, value, sub, Icon]) => (
-                  <article className="stat-card" key={label}>
-                    <div className="stat-label">
-                      {label}
-                      <span className="stat-icon">
-                        <Icon size={17} />
-                      </span>
+              <DashboardCharts
+                summary={dash}
+                members={members}
+                ledger={ledger}
+                financeAccess={canViewGroupFinances}
+                personalAccess={Boolean(user.roles.includes("MEMBER") && user.member?.id)}
+              />
+              {(canViewGroupFinances || user.roles.includes("MEMBER")) && (
+                <div className="content-grid">
+                  <article className="panel">
+                    <div className="panel-heading">
+                      <div>
+                        <h2>Member balances</h2>
+                        <p>Opening arrears and current activity remain distinct.</p>
+                      </div>
+                      <button className="link-button" onClick={() => setPage("Members")}>
+                        View members <ChevronRight size={14} />
+                      </button>
                     </div>
-                    <div className="stat-value">{value}</div>
-                    <div className="stat-sub">{sub}</div>
-                  </article>
-                ))}
-              </div>
-              <div className="content-grid">
-                <article className="panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>Member balances</h2>
-                      <p>Opening arrears and current activity remain distinct.</p>
-                    </div>
-                    <button className="link-button" onClick={() => setPage("Members")}>
-                      View members <ChevronRight size={14} />
-                    </button>
-                  </div>
-                  <div className="table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>MEMBER</th>
-                          <th>STATUS</th>
-                          <th>OPENING ARREARS</th>
-                          <th>NEW DUE</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {members.slice(0, 7).map((m) => (
-                          <tr key={m.id}>
-                            <td className="member-name">{m.name}</td>
-                            <td>
-                              <Status value={m.status} />
-                            </td>
-                            <td>
-                              {kes(
-                                Object.values(m.categories).reduce(
-                                  (s, c) => s + c.opening_arrears,
-                                  0,
-                                ),
-                              )}
-                            </td>
-                            <td className="bold">
-                              {kes(
-                                Object.values(m.categories).reduce((s, c) => s + c.current_due, 0),
-                              )}
-                            </td>
+                    <div className="table-scroll">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>MEMBER</th>
+                            <th>STATUS</th>
+                            <th>OPENING ARREARS</th>
+                            <th>NEW DUE</th>
                           </tr>
-                        ))}
-                        {!members.length && (
-                          <Empty
-                            col={4}
-                            text="No members yet. Add a member or import the April statement."
+                        </thead>
+                        <tbody>
+                          {members.slice(0, 7).map((m) => (
+                            <tr key={m.id}>
+                              <td className="member-name">{m.name}</td>
+                              <td>
+                                <Status value={m.status} />
+                              </td>
+                              <td>
+                                {kes(
+                                  Object.values(m.categories).reduce(
+                                    (s, c) => s + c.opening_arrears,
+                                    0,
+                                  ),
+                                )}
+                              </td>
+                              <td className="bold">
+                                {kes(
+                                  Object.values(m.categories).reduce(
+                                    (s, c) => s + c.current_due,
+                                    0,
+                                  ),
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                          {!members.length && (
+                            <Empty
+                              col={4}
+                              text="No members yet. Add a member or import the April statement."
+                            />
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </article>
+                  {canViewGroupFinances && (
+                    <article className="panel">
+                      <div className="panel-heading">
+                        <div>
+                          <h2>April 2026 statement</h2>
+                          <p>Reference figures not posted as income</p>
+                        </div>
+                        <span className="pill neutral">REFERENCE</span>
+                      </div>
+                      {dash?.reference && (
+                        <div className="ref-list">
+                          <Ref
+                            label="Monthly contributions paid"
+                            value={dash?.reference.paid_monthly || 206300}
                           />
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </article>
-                <article className="panel">
-                  <div className="panel-heading">
-                    <div>
-                      <h2>April 2026 statement</h2>
-                      <p>Reference figures not posted as income</p>
-                    </div>
-                    <span className="pill neutral">REFERENCE</span>
-                  </div>
-                  {dash?.reference && (
-                    <div className="ref-list">
-                      <Ref
-                        label="Monthly contributions paid"
-                        value={dash?.reference.paid_monthly || 206300}
-                      />
-                      <Ref label="Penalties paid" value={dash?.reference.paid_penalty || 24850} />
-                      <Ref
-                        label={'Savings "500" paid'}
-                        value={dash?.reference.paid_savings_500 || 95200}
-                      />
-                      <Ref label="Food payments" value={dash?.reference.paid_food || 98500} />
-                      <Ref label="Total paid" value={dash?.reference.total_paid || 415650} strong />
-                      <Ref
-                        label="Total unpaid"
-                        value={dash?.reference.total_unpaid || 216500}
-                        strong
-                      />
-                      <Ref label="Reported cash" value={dash?.reference.cash || 79732.7} />
-                    </div>
+                          <Ref
+                            label="Penalties paid"
+                            value={dash?.reference.paid_penalty || 24850}
+                          />
+                          <Ref
+                            label={'Savings "500" paid'}
+                            value={dash?.reference.paid_savings_500 || 95200}
+                          />
+                          <Ref label="Food payments" value={dash?.reference.paid_food || 98500} />
+                          <Ref
+                            label="Total paid"
+                            value={dash?.reference.total_paid || 415650}
+                            strong
+                          />
+                          <Ref
+                            label="Total unpaid"
+                            value={dash?.reference.total_unpaid || 216500}
+                            strong
+                          />
+                          <Ref label="Reported cash" value={dash?.reference.cash || 79732.7} />
+                        </div>
+                      )}
+                      {dash?.reference && (
+                        <div className="notice">
+                          <CircleHelp size={15} /> Cash is a separate accounting measure.
+                          Discrepancies are reviewed, never silently adjusted.
+                        </div>
+                      )}
+                    </article>
                   )}
-                  {dash?.reference && (
-                    <div className="notice">
-                      <CircleHelp size={15} /> Cash is a separate accounting measure. Discrepancies
-                      are reviewed, never silently adjusted.
-                    </div>
-                  )}
-                </article>
-              </div>
+                </div>
+              )}
               <div className="rule-banner">
                 <BadgeCheck size={18} />
                 <span>
