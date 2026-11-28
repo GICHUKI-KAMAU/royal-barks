@@ -1144,15 +1144,15 @@ tbody tr:last-child td {
   justify-items: center;
 }
 .draw-card.payout-card-current {
-  border: 2px solid var(--gold);
+  border: 2px solid var(--green);
   box-shadow:
-    0 0 0 3px #b99a5426,
+    0 0 0 3px #175f4226,
     0 8px 20px #18283b1c;
 }
 .current-card-label {
   padding: 4px 8px;
   border-radius: 20px;
-  background: var(--gold);
+  background: var(--green);
   color: #fff !important;
   font: 700 8px Manrope;
   letter-spacing: 0.6px;
