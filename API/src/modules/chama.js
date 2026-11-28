@@ -174,6 +174,59 @@ export function initializeChama(db, { requireRole, session, log }) {
 
     return tally.cards > 0 && tally.cards === tally.selected && !incompleteParticipant;
   };
+  const publishResults = (id, actor, firstPayoutDate) => {
+    const selections = db
+      .prepare(
+        "SELECT s.id selection_id,s.participant_id,c.official_number FROM chama_selections s JOIN chama_cards c ON c.id=s.card_id WHERE s.cycle_id=? ORDER BY c.official_number",
+      )
+      .all(id);
+
+    if (
+      !selections.length ||
+      selections.some((selection, index) => selection.official_number !== index + 1)
+    ) {
+      fail(409, "Results cannot be published until every card number is selected exactly once.");
+    }
+
+    if (db.prepare("SELECT COUNT(*) n FROM chama_payouts WHERE cycle_id=?").get(id).n > 0) {
+      fail(409, "A payout schedule has already been published for this cycle.");
+    }
+
+    const insert = db.prepare(
+      "INSERT INTO chama_payouts(id,cycle_id,position,official_card_number,selection_id,participant_id,expected_date,status) VALUES(?,?,?,?,?,?,?,'UPCOMING')",
+    );
+    selections.forEach((selection, index) =>
+      insert.run(
+        randomUUID(),
+        id,
+        index + 1,
+        selection.official_number,
+        selection.selection_id,
+        selection.participant_id,
+        monthDate(firstPayoutDate, index),
+      ),
+    );
+
+    const stamp = now();
+    const updated = db
+      .prepare(
+        "UPDATE chama_cycles SET state='RESULTS_REVEALED',updated_at=? WHERE id=? AND state='CARD_PICKING_CLOSED'",
+      )
+      .run(stamp, id);
+
+    if (updated.changes !== 1) {
+      fail(409, "Card picking must be closed before results are published.");
+    }
+
+    audit(id, actor, "results_published", {
+      payout_order: selections.map((selection) => ({
+        position: selection.official_number,
+        participant_id: selection.participant_id,
+      })),
+    });
+
+    return selections;
+  };
   function profileIdFor(user) {
     const userId = String(user?.id ?? "");
 
@@ -442,43 +495,7 @@ export function initializeChama(db, { requireRole, session, log }) {
           "UPDATE chama_cycles SET state='CARD_PICKING_CLOSED',updated_at=? WHERE id=?",
         ).run(now(), id);
       }
-      if (to === "RESULTS_REVEALED") {
-        const n = db.prepare("SELECT COUNT(*) n FROM chama_cards WHERE cycle_id=?").get(id).n,
-          sel = db.prepare("SELECT COUNT(*) n FROM chama_selections WHERE cycle_id=?").get(id).n;
-        if (!n || n !== sel)
-          fail(409, "Results cannot be revealed until every official card has been selected.");
-        const selections = db
-          .prepare(
-            "SELECT s.id selection_id,s.participant_id,c.official_number FROM chama_selections s JOIN chama_cards c ON c.id=s.card_id WHERE s.cycle_id=? ORDER BY c.official_number",
-          )
-          .all(id);
-        if (selections.some((x, i) => x.official_number !== i + 1))
-          fail(409, "Official card numbers are missing or duplicated.");
-        const insert = db.prepare(
-          "INSERT INTO chama_payouts(id,cycle_id,position,official_card_number,selection_id,participant_id,expected_date,status) VALUES(?,?,?,?,?,?,?,'UPCOMING')",
-        );
-        selections.forEach((s, i) =>
-          insert.run(
-            randomUUID(),
-            id,
-            i + 1,
-            s.official_number,
-            s.selection_id,
-            s.participant_id,
-            monthDate(c.first_payout_date, i),
-          ),
-        );
-        db.prepare("UPDATE chama_cycles SET state='RESULTS_REVEALED',updated_at=? WHERE id=?").run(
-          now(),
-          id,
-        );
-        audit(id, user, "results_published", {
-          payout_order: selections.map((s) => ({
-            position: s.official_number,
-            participant_id: s.participant_id,
-          })),
-        });
-      }
+      if (to === "RESULTS_REVEALED") publishResults(id, user, c.first_payout_date);
       if (to === "COMPLETED") {
         const total = db.prepare("SELECT COUNT(*) n FROM chama_payouts WHERE cycle_id=?").get(id).n,
           paid = db
@@ -918,6 +935,16 @@ export function initializeChama(db, { requireRole, session, log }) {
                 { state: "CARD_PICKING_CLOSED", card_count: cardCount },
                 closedAt,
               );
+              const publishedOrder = publishResults(id, user, c.first_payout_date);
+              recordStateTransition(
+                id,
+                user,
+                "CARD_PICKING_CLOSED",
+                "RESULTS_REVEALED",
+                "Final card selection completed; the sorted payout schedule was published automatically.",
+                { state: "CARD_PICKING_CLOSED" },
+                { state: "RESULTS_REVEALED", payout_positions: publishedOrder.length },
+              );
             }
 
             return {
@@ -926,6 +953,7 @@ export function initializeChama(db, { requireRole, session, log }) {
               selected_by: part.member_name_snapshot || memberOf(user).name,
               selected_at: stamp,
               auto_closed: autoClosed,
+              results_revealed: autoClosed,
             };
           })
           .immediate();

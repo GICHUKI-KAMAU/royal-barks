@@ -120,7 +120,17 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
       try {
         const data = JSON.parse(e.data);
         setBoard(data);
-        api<ChamaCycle>(`/chama/cycles/${selected}`).then(setCycle);
+        void (async () => {
+          try {
+            const info = await api<ChamaCycle>(`/chama/cycles/${selected}`);
+            setCycle(info);
+            if (["RESULTS_REVEALED", "PAYOUTS_IN_PROGRESS", "COMPLETED"].includes(info.state)) {
+              setPayouts(await api<ChamaPayout[]>(`/chama/cycles/${selected}/payouts`));
+            }
+          } catch (requestError) {
+            setError((requestError as Error).message);
+          }
+        })();
       } catch {
         // Ignore malformed or stale server-sent events; the next event refreshes the board.
       }
@@ -290,7 +300,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     DRAFT: [["OPT_IN_OPEN", "Open opt-in"]],
     OPT_IN_OPEN: [["OPT_IN_CLOSED", "Close opt-in"]],
     OPT_IN_CLOSED: [["OPT_IN_OPEN", "Reopen opt-in"]],
-    CARD_PICKING_CLOSED: [["RESULTS_REVEALED", "Reveal results"]],
     RESULTS_REVEALED: [["PAYOUTS_IN_PROGRESS", "Begin payouts"]],
     PAYOUTS_IN_PROGRESS: [["COMPLETED", "Complete cycle"]],
   };
@@ -577,7 +586,8 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               </div>
               {cycle.state === "CARD_PICKING_OPEN" && (
                 <div className="notice">
-                  Card picking closes automatically after every confirmed seat has selected a card.
+                  After the final confirmed seat picks, card picking closes and the sorted payout
+                  schedule is published automatically.
                 </div>
               )}
               {correctionFor && (
