@@ -375,7 +375,7 @@ export function initializeChama(db, { requireRole, session, log }) {
     const today = nairobiToday(),
       rows = db
         .prepare(
-          `SELECT p.id,p.position,p.official_card_number,p.expected_date,p.status,p.participant_id,cp.member_name_snapshot member_name,p.actual_date,p.amount_paid,p.reference_number,p.notes FROM chama_payouts p JOIN chama_participants cp ON cp.id=p.participant_id WHERE p.cycle_id=? ORDER BY p.official_card_number`,
+          `SELECT p.id,p.position,p.official_card_number,p.expected_date,p.status,p.participant_id,cp.member_name_snapshot member_name,cp.frozen_seats seats,c.monthly_amount_per_seat,p.actual_date,p.amount_paid,p.reference_number,p.notes FROM chama_payouts p JOIN chama_participants cp ON cp.id=p.participant_id JOIN chama_cycles c ON c.id=p.cycle_id WHERE p.cycle_id=? ORDER BY p.official_card_number`,
         )
         .all(c.id)
         .map((p) => ({
@@ -975,7 +975,15 @@ export function initializeChama(db, { requireRole, session, log }) {
     match = path.match(/^\/api\/chama\/payouts\/([0-9a-f-]+)$/);
     if (method === "POST" && match) {
       requireRole(user, COORDINATORS);
-      const payout = db.prepare("SELECT * FROM chama_payouts WHERE id=?").get(match[1]);
+      const payout = db
+        .prepare(
+          `SELECT p.*,cp.frozen_seats,c.monthly_amount_per_seat
+           FROM chama_payouts p
+           JOIN chama_participants cp ON cp.id=p.participant_id
+           JOIN chama_cycles c ON c.id=p.cycle_id
+           WHERE p.id=?`,
+        )
+        .get(match[1]);
       if (!payout) fail(404, "Payout position not found.");
       const c = existingCycle(user, payout.cycle_id),
         status = String(p.status || ""),
@@ -983,19 +991,20 @@ export function initializeChama(db, { requireRole, session, log }) {
       if (!["PAYOUTS_IN_PROGRESS", "RESULTS_REVEALED"].includes(c.state))
         fail(409, "Payouts cannot be updated at this cycle stage.");
       if (!["PAID", "DELAYED", "DUE"].includes(status)) fail(400, "Choose PAID, DUE, or DELAYED.");
+      const calculatedAmount = Number(payout.frozen_seats) * Number(payout.monthly_amount_per_seat);
       if (
         status === "PAID" &&
         (!day(p.actual_date) ||
-          !positive(p.amount_paid) ||
-          !String(p.reference_number || "").trim())
+          !positive(calculatedAmount) ||
+          !String(p.transaction_id || "").trim())
       )
-        fail(400, "A paid payout requires actual date, positive amount, and reference number.");
+        fail(400, "A paid payout requires an actual date and transaction ID.");
       const before = { ...payout },
         after = {
           status,
           actual_date: status === "PAID" ? p.actual_date : null,
-          amount_paid: status === "PAID" ? Number(p.amount_paid) : null,
-          reference_number: status === "PAID" ? String(p.reference_number).trim() : null,
+          amount_paid: status === "PAID" ? calculatedAmount : null,
+          reference_number: status === "PAID" ? String(p.transaction_id).trim() : null,
           recorded_by: profileIdFor(user),
           notes: String(p.notes || ""),
         };

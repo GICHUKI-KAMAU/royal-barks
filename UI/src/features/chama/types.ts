@@ -48,6 +48,9 @@ export interface ChamaPayout {
   expected_date: string;
   status: string;
   member_name: string;
+  seats: number;
+  monthly_amount_per_seat: number;
+  amount_paid?: number | null;
   actual_date: string | null;
   reference_number: string | null;
 }

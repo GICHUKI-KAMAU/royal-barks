@@ -22,8 +22,7 @@ type CycleField = keyof CycleFormState;
 
 interface PayoutFormState {
   actual_date: string;
-  amount_paid: string;
-  reference_number: string;
+  transaction_id: string;
 }
 
 export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
@@ -43,8 +42,7 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     [confirmDraftDelete, setConfirmDraftDelete] = useState(false),
     [payoutForm, setPayoutForm] = useState<PayoutFormState>({
       actual_date: today,
-      amount_paid: "",
-      reference_number: "",
+      transaction_id: "",
     }),
     [form, setForm] = useState<CycleFormState>({
       name: "",
@@ -55,7 +53,23 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     [fieldErrors, setFieldErrors] = useState<Partial<Record<CycleField, string>>>({});
   const coordinator = user.roles.some((role) => ["CHAMA_COORDINATOR", "ADMIN"].includes(role)),
     linkedMember = Boolean(user.member?.id);
+  const canViewPayoutDetails = user.roles.some((role) =>
+    ["TREASURER", "CHAMA_COORDINATOR", "ADMIN"].includes(role),
+  );
   const currentPayout = payouts.find((payout) => payout.expected_date >= today) || null;
+  const publishedResults = Boolean(
+    cycle && ["RESULTS_REVEALED", "PAYOUTS_IN_PROGRESS", "COMPLETED"].includes(cycle.state),
+  );
+  const payoutByCard = new Map(
+    payouts.map((payout) => [payout.official_card_number, payout] as const),
+  );
+  const displayCards = board
+    ? publishedResults
+      ? [...board.cards].sort(
+          (left, right) => (left.official_number || 0) - (right.official_number || 0),
+        )
+      : board.cards
+    : [];
   const [correctionFor, setCorrectionFor] = useState<ChamaBoard["cards"][number] | null>(null);
   const refresh = useCallback(
     async (id = selected) => {
@@ -249,7 +263,11 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     if (!payoutTarget) return;
     await act(
       `/chama/payouts/${payoutTarget.id}`,
-      { status: "PAID", ...payoutForm, amount_paid: Number(payoutForm.amount_paid) },
+      {
+        status: "PAID",
+        actual_date: payoutForm.actual_date,
+        transaction_id: payoutForm.transaction_id,
+      },
       "Payout recorded.",
     );
     setPayoutTarget(null);
@@ -434,6 +452,145 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               </div>
             )}
           </article>
+          {board && (
+            <article className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>Live card board</h2>
+                  <p>
+                    {board.remaining_cards} face-down · {board.selected_count} revealed ·{" "}
+                    {board.total_cards} total
+                  </p>
+                </div>
+                <span className="pill neutral">
+                  {board.own.picked}/{board.own.seats} of your picks
+                </span>
+              </div>
+              {cycle.state === "CARD_PICKING_OPEN" && (
+                <div className="notice">
+                  After the final confirmed seat picks, card picking closes and the sorted payout
+                  schedule is published automatically.
+                </div>
+              )}
+              {correctionFor && (
+                <div className="notice">
+                  Choose a replacement card for {correctionFor.selected_by} · card{" "}
+                  {correctionFor.official_number}.{" "}
+                  <button className="link-button" onClick={() => setCorrectionFor(null)}>
+                    Cancel correction
+                  </button>
+                </div>
+              )}
+              <div className="card-board">
+                {displayCards.map((card) => {
+                  const payoutPosition = card.official_number
+                    ? payoutByCard.get(card.official_number)
+                    : undefined;
+                  const isCurrentPayout = payoutPosition?.id === currentPayout?.id;
+                  const canRecordPayout = coordinator && publishedResults && isCurrentPayout;
+
+                  return (
+                    <div className="card-wrap" key={card.card_id}>
+                      <button
+                        className={`draw-card ${card.selected ? "revealed" : ""} ${payoutPosition ? "payout-card" : ""} ${isCurrentPayout ? "payout-card-current" : ""}`}
+                        disabled={
+                          busy ||
+                          (publishedResults
+                            ? !canRecordPayout || payoutPosition?.status === "PAID"
+                            : correctionFor
+                              ? card.card_id === correctionFor.card_id
+                              : card.selected ||
+                                !board.own.remaining ||
+                                cycle.state !== "CARD_PICKING_OPEN")
+                        }
+                        onClick={() => {
+                          if (publishedResults && payoutPosition) {
+                            setPayoutTarget(payoutPosition);
+                            setPayoutForm({ actual_date: today, transaction_id: "" });
+                            return;
+                          }
+
+                          if (correctionFor) {
+                            correct(card.card_id);
+                            return;
+                          }
+
+                          pick(card.card_id);
+                        }}
+                      >
+                        {card.selected ? (
+                          <>
+                            <b>{card.official_number}</b>
+                            {isCurrentPayout && (
+                              <span className="current-card-label">CURRENT TURN</span>
+                            )}
+                            <span>{card.selected_by}</span>
+                          </>
+                        ) : (
+                          <>
+                            <b>?</b>
+                            <span>
+                              {correctionFor
+                                ? "Use as replacement"
+                                : board.own.remaining && cycle.state === "CARD_PICKING_OPEN"
+                                  ? "Pick card"
+                                  : "Face down"}
+                            </span>
+                          </>
+                        )}
+                        {payoutPosition && (
+                          <span className="payout-card-details">
+                            <strong>{formatOrdinalLongDate(payoutPosition.expected_date)}</strong>
+                            <span>{payoutPosition.status}</span>
+                            {canViewPayoutDetails && (
+                              <>
+                                <span>
+                                  {payoutPosition.seats} seat(s) ·{" "}
+                                  {kes(
+                                    payoutPosition.seats * payoutPosition.monthly_amount_per_seat,
+                                  )}
+                                </span>
+                                {payoutPosition.actual_date && (
+                                  <span>
+                                    Paid {formatOrdinalLongDate(payoutPosition.actual_date)}
+                                  </span>
+                                )}
+                                {payoutPosition.reference_number && (
+                                  <span>Transaction ID: {payoutPosition.reference_number}</span>
+                                )}
+                                {canRecordPayout && payoutPosition.status !== "PAID" && (
+                                  <span>Tap to record payout</span>
+                                )}
+                              </>
+                            )}
+                          </span>
+                        )}
+                      </button>
+                      {user.roles.includes("ADMIN") && card.selected && (
+                        <button
+                          className="row-link correction-link"
+                          onClick={() => setCorrectionFor(card)}
+                        >
+                          Correct selection
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {(board.corrections?.length || 0) > 0 && (
+                <div className="notice">
+                  Audited card corrections:{" "}
+                  {(board.corrections || [])
+                    .map(
+                      (correction) =>
+                        `card ${correction.previous_card_number} → ${correction.replacement_card_number} (${correction.reason})`,
+                    )
+                    .join(" · ")}
+                </div>
+              )}
+            </article>
+          )}
           {coordinator && cycle.state === "DRAFT" && (
             <article className="panel chama-control">
               <p>
@@ -570,171 +727,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               )}
             </div>
           )}
-          {board && (
-            <article className="panel">
-              <div className="panel-heading">
-                <div>
-                  <h2>Live card board</h2>
-                  <p>
-                    {board.remaining_cards} face-down · {board.selected_count} revealed ·{" "}
-                    {board.total_cards} total
-                  </p>
-                </div>
-                <span className="pill neutral">
-                  {board.own.picked}/{board.own.seats} of your picks
-                </span>
-              </div>
-              {cycle.state === "CARD_PICKING_OPEN" && (
-                <div className="notice">
-                  After the final confirmed seat picks, card picking closes and the sorted payout
-                  schedule is published automatically.
-                </div>
-              )}
-              {correctionFor && (
-                <div className="notice">
-                  Choose a replacement card for {correctionFor.selected_by} · card{" "}
-                  {correctionFor.official_number}.{" "}
-                  <button className="link-button" onClick={() => setCorrectionFor(null)}>
-                    Cancel correction
-                  </button>
-                </div>
-              )}
-              <div className="card-board">
-                {board.cards.map((card) => (
-                  <div className="card-wrap" key={card.card_id}>
-                    <button
-                      className={`draw-card ${card.selected ? "revealed" : ""}`}
-                      disabled={
-                        busy ||
-                        (correctionFor
-                          ? card.card_id === correctionFor.card_id
-                          : card.selected ||
-                            !board.own.remaining ||
-                            cycle.state !== "CARD_PICKING_OPEN")
-                      }
-                      onClick={() => (correctionFor ? correct(card.card_id) : pick(card.card_id))}
-                    >
-                      {card.selected ? (
-                        <>
-                          <b>{card.official_number}</b>
-                          <span>{card.selected_by}</span>
-                        </>
-                      ) : (
-                        <>
-                          <b>?</b>
-                          <span>
-                            {correctionFor
-                              ? "Use as replacement"
-                              : board.own.remaining && cycle.state === "CARD_PICKING_OPEN"
-                                ? "Pick card"
-                                : "Face down"}
-                          </span>
-                        </>
-                      )}
-                    </button>
-                    {user.roles.includes("ADMIN") && card.selected && (
-                      <button
-                        className="row-link correction-link"
-                        onClick={() => setCorrectionFor(card)}
-                      >
-                        Correct selection
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-              {(board.corrections?.length || 0) > 0 && (
-                <div className="notice">
-                  Audited card corrections:{" "}
-                  {(board.corrections || [])
-                    .map(
-                      (correction) =>
-                        `card ${correction.previous_card_number} → ${correction.replacement_card_number} (${correction.reason})`,
-                    )
-                    .join(" · ")}
-                </div>
-              )}
-            </article>
-          )}
-          {payouts.length > 0 && (
-            <article className="panel table-panel">
-              <div className="panel-heading">
-                <div>
-                  <h2>Payout schedule</h2>
-                  <p>
-                    Ordered by official card number. Chama payouts stay separate from ordinary group
-                    finances.
-                  </p>
-                </div>
-                <span className="pill neutral">
-                  {payouts.filter((payout) => payout.status === "PAID").length} / {payouts.length}{" "}
-                  paid
-                </span>
-              </div>
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>POSITION</th>
-                      <th>RECIPIENT</th>
-                      <th>EXPECTED</th>
-                      <th>STATUS</th>
-                      <th>ACTUAL DATE</th>
-                      <th>REFERENCE</th>
-                      {coordinator && <th>ACTION</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {payouts.map((payout) => (
-                      <tr
-                        key={payout.id}
-                        className={payout.id === currentPayout?.id ? "current-payout" : ""}
-                      >
-                        <td>
-                          <span
-                            className={payout.id === currentPayout?.id ? "current-card-number" : ""}
-                          >
-                            {payout.official_card_number}
-                          </span>
-                          {payout.id === currentPayout?.id && (
-                            <small className="current-turn-label">CURRENT</small>
-                          )}
-                        </td>
-                        <td>{payout.member_name}</td>
-                        <td>{formatOrdinalLongDate(payout.expected_date)}</td>
-                        <td>
-                          {payout.status === "UPCOMING" && payout.expected_date < today
-                            ? "DUE"
-                            : payout.status}
-                        </td>
-                        <td>
-                          {payout.actual_date ? formatOrdinalLongDate(payout.actual_date) : "—"}
-                        </td>
-                        <td>{payout.reference_number || "—"}</td>
-                        {coordinator && (
-                          <td>
-                            <button
-                              className="row-link"
-                              onClick={() => {
-                                setPayoutTarget(payout);
-                                setPayoutForm({
-                                  actual_date: today,
-                                  amount_paid: "",
-                                  reference_number: "",
-                                });
-                              }}
-                            >
-                              Record / update
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </article>
-          )}
         </>
       )}
       {payoutTarget && (
@@ -756,23 +748,17 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                   onChange={(e) => setPayoutForm({ ...payoutForm, actual_date: e.target.value })}
                 />
               </Field>
-              <Field label="AMOUNT PAID (KSH)">
+              <Field label="AMOUNT (KSH)">
                 <input
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  required
-                  value={payoutForm.amount_paid}
-                  onChange={(e) => setPayoutForm({ ...payoutForm, amount_paid: e.target.value })}
+                  readOnly
+                  value={kes(payoutTarget.seats * payoutTarget.monthly_amount_per_seat)}
                 />
               </Field>
-              <Field label="TRANSACTION REFERENCE">
+              <Field label="TRANSACTION ID">
                 <input
                   required
-                  value={payoutForm.reference_number}
-                  onChange={(e) =>
-                    setPayoutForm({ ...payoutForm, reference_number: e.target.value })
-                  }
+                  value={payoutForm.transaction_id}
+                  onChange={(e) => setPayoutForm({ ...payoutForm, transaction_id: e.target.value })}
                 />
               </Field>
             </div>
