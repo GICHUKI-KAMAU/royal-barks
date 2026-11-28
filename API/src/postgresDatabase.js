@@ -132,8 +132,8 @@ export class PostgresDatabase {
   }
 
   transaction(callback) {
-    return (...parameters) => {
-      this.exec("BEGIN");
+    const execute = (beginStatement, parameters) => {
+      this.exec(beginStatement);
 
       try {
         const result = callback(...parameters);
@@ -144,6 +144,11 @@ export class PostgresDatabase {
         throw error;
       }
     };
+
+    const run = (...parameters) => execute("BEGIN", parameters);
+    run.immediate = (...parameters) => execute("BEGIN ISOLATION LEVEL SERIALIZABLE", parameters);
+
+    return run;
   }
 
   close() {
