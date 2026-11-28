@@ -541,15 +541,12 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                         {payoutPosition && (
                           <span className="payout-card-details">
                             <strong>{formatOrdinalLongDate(payoutPosition.expected_date)}</strong>
-                            <span>{payoutPosition.status}</span>
+                            {!(isCurrentPayout && payoutPosition.status === "UPCOMING") && (
+                              <span>{payoutPosition.status}</span>
+                            )}
                             {canViewPayoutDetails && (
                               <>
-                                <span>
-                                  {payoutPosition.seats} seat(s) ·{" "}
-                                  {kes(
-                                    payoutPosition.seats * payoutPosition.monthly_amount_per_seat,
-                                  )}
-                                </span>
+                                <span>{kes(payoutPosition.amount_due)}</span>
                                 {payoutPosition.actual_date && (
                                   <span>
                                     Paid {formatOrdinalLongDate(payoutPosition.actual_date)}
@@ -749,10 +746,7 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                 />
               </Field>
               <Field label="AMOUNT (KSH)">
-                <input
-                  readOnly
-                  value={kes(payoutTarget.seats * payoutTarget.monthly_amount_per_seat)}
-                />
+                <input readOnly value={kes(payoutTarget.amount_due)} />
               </Field>
               <Field label="TRANSACTION ID">
                 <input

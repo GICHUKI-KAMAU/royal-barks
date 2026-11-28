@@ -375,7 +375,7 @@ export function initializeChama(db, { requireRole, session, log }) {
     const today = nairobiToday(),
       rows = db
         .prepare(
-          `SELECT p.id,p.position,p.official_card_number,p.expected_date,p.status,p.participant_id,cp.member_name_snapshot member_name,cp.frozen_seats seats,c.monthly_amount_per_seat,p.actual_date,p.amount_paid,p.reference_number,p.notes FROM chama_payouts p JOIN chama_participants cp ON cp.id=p.participant_id JOIN chama_cycles c ON c.id=p.cycle_id WHERE p.cycle_id=? ORDER BY p.official_card_number`,
+          `SELECT p.id,p.position,p.official_card_number,p.expected_date,p.status,p.participant_id,cp.member_name_snapshot member_name,c.monthly_amount_per_seat,COALESCE(seat_totals.total_seats,0) * c.monthly_amount_per_seat amount_due,p.actual_date,p.amount_paid,p.reference_number,p.notes FROM chama_payouts p JOIN chama_participants cp ON cp.id=p.participant_id JOIN chama_cycles c ON c.id=p.cycle_id LEFT JOIN (SELECT cycle_id,SUM(frozen_seats) total_seats FROM chama_participants GROUP BY cycle_id) seat_totals ON seat_totals.cycle_id=p.cycle_id WHERE p.cycle_id=? ORDER BY p.official_card_number`,
         )
         .all(c.id)
         .map((p) => ({
@@ -977,9 +977,9 @@ export function initializeChama(db, { requireRole, session, log }) {
       requireRole(user, COORDINATORS);
       const payout = db
         .prepare(
-          `SELECT p.*,cp.frozen_seats,c.monthly_amount_per_seat
+          `SELECT p.*,c.monthly_amount_per_seat,
+             (SELECT COALESCE(SUM(frozen_seats),0) FROM chama_participants WHERE cycle_id=p.cycle_id) total_seats
            FROM chama_payouts p
-           JOIN chama_participants cp ON cp.id=p.participant_id
            JOIN chama_cycles c ON c.id=p.cycle_id
            WHERE p.id=?`,
         )
@@ -991,7 +991,7 @@ export function initializeChama(db, { requireRole, session, log }) {
       if (!["PAYOUTS_IN_PROGRESS", "RESULTS_REVEALED"].includes(c.state))
         fail(409, "Payouts cannot be updated at this cycle stage.");
       if (!["PAID", "DELAYED", "DUE"].includes(status)) fail(400, "Choose PAID, DUE, or DELAYED.");
-      const calculatedAmount = Number(payout.frozen_seats) * Number(payout.monthly_amount_per_seat);
+      const calculatedAmount = Number(payout.total_seats) * Number(payout.monthly_amount_per_seat);
       if (
         status === "PAID" &&
         (!day(p.actual_date) ||
