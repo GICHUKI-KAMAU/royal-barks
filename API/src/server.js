@@ -60,6 +60,49 @@ function validStatus(value) {
 }
 const importService = createImportService({ db, now, required, validDate, money, log, fail });
 
+function nairobiMonth() {
+  const monthParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const year = monthParts.find((part) => part.type === "year")?.value;
+  const month = monthParts.find((part) => part.type === "month")?.value;
+  return `${year}-${month}`;
+}
+
+function generateMonthlyObligations(month, official) {
+  const obligationDate = `${month}-01`;
+  let created = 0;
+  const run = db.transaction(() => {
+    for (const member of db.prepare("SELECT id FROM members").all()) {
+      if (statusOn(member.id, obligationDate) !== "ACTIVE") continue;
+      created += db
+        .prepare(
+          "INSERT OR IGNORE INTO obligations(member_id,category,amount,obligation_date,note,source_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+        )
+        .run(
+          member.id,
+          "monthly",
+          300,
+          obligationDate,
+          month,
+          `monthly:${member.id}:${month}`,
+          official,
+          now(),
+        ).changes;
+    }
+    log("monthly_obligations_generated", official, "monthly_batch", null, {
+      month,
+      amount: 300,
+      created,
+    });
+  });
+
+  run();
+  return { created, month, amount: 300 };
+}
+
 async function route(method, url, p, req, res, user) {
   const path = url.pathname;
   const authResult = await auth.route(method, url, p, req, res, user);
@@ -230,37 +273,7 @@ async function route(method, url, p, req, res, user) {
   if (method === "POST" && path === "/api/obligations/monthly") {
     const month = String(p.month || "");
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) fail(400, "Choose a valid month.");
-    const amount = Number(p.amount),
-      official = actorName;
-    if (!(amount > 0 && Number.isFinite(amount))) fail(400, "Amount must be greater than zero.");
-    const day = `${month}-01`;
-    let created = 0;
-    const run = db.transaction(() => {
-      for (const m of db.prepare("SELECT id FROM members").all()) {
-        if (statusOn(m.id, day) !== "ACTIVE") continue;
-        created += db
-          .prepare(
-            "INSERT OR IGNORE INTO obligations(member_id,category,amount,obligation_date,note,source_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
-          )
-          .run(
-            m.id,
-            "monthly",
-            amount,
-            day,
-            month,
-            `monthly:${m.id}:${month}`,
-            official,
-            now(),
-          ).changes;
-      }
-      log("monthly_obligations_generated", official, "monthly_batch", null, {
-        month,
-        amount,
-        created,
-      });
-    });
-    run();
-    return { created, month };
+    return generateMonthlyObligations(month, actorName);
   }
   if (method === "POST" && path === "/api/obligations") {
     const memberId = Number(p.member_id),
@@ -273,10 +286,12 @@ async function route(method, url, p, req, res, user) {
     if (!["monthly", "meeting", "penalty", "food", "other"].includes(category))
       fail(400, "Choose a valid obligation category.");
     if (!(amount > 0 && Number.isFinite(amount))) fail(400, "Amount must be greater than zero.");
-    if (category === "food" && p.food_rule_confirmed !== true)
-      fail(400, "Confirm the approved food eligibility rule before recording a food obligation.");
+    if (category === "monthly" && amount !== 300)
+      fail(400, "The monthly contribution obligation is fixed at KSh 300.");
     if (category === "meeting" && amount !== 500)
       fail(400, "The meeting contribution is fixed at KSh 500.");
+    if (category === "food" && amount !== 300)
+      fail(400, "The meeting food obligation is fixed at KSh 300 per member.");
     if (["monthly", "meeting"].includes(category) && statusOn(memberId, day) !== "ACTIVE")
       fail(
         400,
@@ -336,13 +351,14 @@ async function route(method, url, p, req, res, user) {
           .prepare("INSERT INTO meetings(meeting_date,title,created_by,created_at) VALUES(?,?,?,?)")
           .run(day, p.title || "Member meeting", official, now()).lastInsertRowid,
       );
-      let created = 0;
+      let contributionObligations = 0;
+      let foodObligations = 0;
       for (const m of db.prepare("SELECT id FROM members").all()) {
         db.prepare(
           "INSERT OR IGNORE INTO attendance(meeting_id,member_id,attended) VALUES(?,?,?)",
         ).run(id, m.id, p.attendance?.[m.id] ? 1 : 0);
         if (statusOn(m.id, day) === "ACTIVE") {
-          created += db
+          contributionObligations += db
             .prepare(
               "INSERT OR IGNORE INTO obligations(member_id,category,amount,obligation_date,note,source_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
             )
@@ -357,12 +373,31 @@ async function route(method, url, p, req, res, user) {
               now(),
             ).changes;
         }
+        foodObligations += db
+          .prepare(
+            "INSERT OR IGNORE INTO obligations(member_id,category,amount,obligation_date,note,source_key,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)",
+          )
+          .run(
+            m.id,
+            "food",
+            300,
+            day,
+            `${p.title || "Member meeting"} food contribution`,
+            `meeting:${id}:food:${m.id}`,
+            official,
+            now(),
+          ).changes;
       }
       log("meeting_created", official, "meeting", id, {
         date: day,
-        contribution_obligations: created,
+        contribution_obligations: contributionObligations,
+        food_obligations: foodObligations,
       });
-      return { id, contribution_obligations: created };
+      return {
+        id,
+        contribution_obligations: contributionObligations,
+        food_obligations: foodObligations,
+      };
     });
     try {
       return run();
@@ -546,7 +581,26 @@ const server = http.createServer(async (req, res) => {
 });
 const port = Number(process.env.PORT || 8001);
 const host = process.env.HOST || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
-server.listen(port, host, () => console.log(`Royal Barks API running at http://${host}:${port}`));
+let lastScheduledMonth = "";
+function scheduleCurrentMonthObligations() {
+  const month = nairobiMonth();
+  if (month === lastScheduledMonth) return;
+
+  try {
+    const result = generateMonthlyObligations(month, "System monthly scheduler");
+    lastScheduledMonth = month;
+    console.log(`Generated ${result.created} monthly obligations for ${month}.`);
+  } catch (error) {
+    console.error(`Could not generate monthly obligations for ${month}:`, error);
+  }
+}
+
+server.listen(port, host, () => {
+  console.log(`Royal Barks API running at http://${host}:${port}`);
+  scheduleCurrentMonthObligations();
+});
+const monthlyObligationScheduler = setInterval(scheduleCurrentMonthObligations, 60 * 60 * 1000);
+monthlyObligationScheduler.unref();
 process.on("SIGINT", () => {
   server.close(() => {
     db.close();

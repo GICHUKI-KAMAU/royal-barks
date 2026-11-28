@@ -19,14 +19,12 @@ interface EntryFormState {
   month: string;
   meeting_date: string;
   title: string;
-  contribution: number;
   statement_date: string;
   source: string;
   imported_by: string;
   reviewed_by: string;
   approved_by: string;
   csvtext: string;
-  food_rule_confirmed: boolean;
   confirmed: boolean;
   note?: string;
   attendance?: Record<number, boolean>;
@@ -54,20 +52,18 @@ export function EntryModal({
       source_key: crypto.randomUUID(),
       member_id: "",
       category: type === "payment" ? "monthly" : "food",
-      amount: "",
+      amount: type === "obligation" ? "300" : "",
       transaction_date: today,
       obligation_date: today,
       month: today.slice(0, 7),
       meeting_date: today,
       title: "Member meeting",
-      contribution: 500,
       statement_date: "2026-04-30",
       source: "April 2026 financial statement",
       imported_by: "",
       reviewed_by: "",
       approved_by: "",
       csvtext: "",
-      food_rule_confirmed: false,
       confirmed: false,
     }),
     [err, setErr] = useState(""),
@@ -75,12 +71,28 @@ export function EntryModal({
   const change = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const value =
       "checked" in e.target && e.target.type === "checkbox" ? e.target.checked : e.target.value;
-    setForm({
+    const updatedForm = {
       ...form,
       [e.target.name]: value,
-    });
+    };
+    if (type === "obligation" && e.target.name === "category") {
+      const fixedAmounts: Record<string, string> = {
+        monthly: "300",
+        meeting: "500",
+        food: "300",
+      };
+      updatedForm.amount = fixedAmounts[String(value)] || "";
+    }
+    setForm(updatedForm);
   };
-  const field = (label: string, name: string, placeholder = "", type = "text", required = true) => {
+  const field = (
+    label: string,
+    name: string,
+    placeholder = "",
+    type = "text",
+    required = true,
+    readOnly = false,
+  ) => {
     const currentValue = form[name as keyof EntryFormState];
     const inputValue =
       typeof currentValue === "boolean" || typeof currentValue === "object"
@@ -96,6 +108,7 @@ export function EntryModal({
           value={inputValue}
           onChange={change}
           required={required}
+          readOnly={readOnly}
         />
       </Field>
     );
@@ -119,7 +132,7 @@ export function EntryModal({
       if (type === "batch")
         return await submit(
           "/obligations/monthly",
-          { ...form, amount: +form.amount },
+          { month: form.month },
           "Monthly obligations generated for eligible members.",
         );
       if (type === "meeting") return await submit("/meetings", form, "Meeting recorded.");
@@ -170,11 +183,15 @@ export function EntryModal({
         <p className="dialog-sub">
           {type === "import"
             ? "Review flagged records before creating opening balances."
-            : type === "meeting"
-              ? "Attendance is separate from the KSh 500 contribution obligation."
-              : type === "obligation"
-                ? "Food eligibility must be confirmed for each manually recorded food obligation."
-                : "Financial records are dated and attributed to your signed-in account."}
+            : type === "payment"
+              ? "Record payments against their matching category. A KSh 800 monthly-and-meeting payment is entered as KSh 300 monthly plus KSh 500 meeting."
+              : type === "meeting"
+                ? "A meeting adds KSh 500 for active members and KSh 300 food for every member. The KSh 300 monthly contribution is separate."
+                : type === "obligation"
+                  ? "Monthly, meeting, and food obligations use the approved fixed amounts."
+                  : type === "batch"
+                    ? "Generate KSh 300 monthly obligations for members active during the selected month. Payments are recorded separately."
+                    : "Financial records are dated and attributed to your signed-in account."}
         </p>
         {["payment", "obligation"].includes(type) && (
           <>
@@ -201,7 +218,14 @@ export function EntryModal({
                   ))}
                 </select>
               </Field>
-              {field("AMOUNT (KSH)", "amount", "0.00", "number")}
+              {field(
+                "AMOUNT (KSH)",
+                "amount",
+                "0.00",
+                "number",
+                true,
+                type === "obligation" && ["monthly", "meeting", "food"].includes(form.category),
+              )}
               {field(
                 "DATE",
                 type === "payment" ? "transaction_date" : "obligation_date",
@@ -210,31 +234,16 @@ export function EntryModal({
               )}
               {field("NOTE", "note", "Optional", "text", false)}
             </div>
-            {type === "obligation" && form.category === "food" && (
-              <label className="confirm-line">
-                <input
-                  type="checkbox"
-                  name="food_rule_confirmed"
-                  checked={form.food_rule_confirmed}
-                  onChange={change}
-                />
-                <span>I confirmed the approved food eligibility rule.</span>
-              </label>
-            )}
           </>
         )}
         {type === "batch" && (
-          <div className="form-grid">
-            {field("MONTH", "month", "", "month")}
-            {field("MONTHLY CONTRIBUTION (KSH)", "amount", "1000", "number")}
-          </div>
+          <div className="form-grid">{field("MONTH", "month", "", "month")}</div>
         )}
         {type === "meeting" && (
           <>
             <div className="form-grid">
               {field("MEETING DATE", "meeting_date", "", "date")}
               {field("TITLE", "title")}
-              {field("KSH 500 CONTRIBUTION", "contribution", "500", "number")}
             </div>
             <div className="attendance-editor">
               <b>Attendance</b>

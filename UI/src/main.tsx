@@ -440,8 +440,8 @@ function App() {
                 <span>
                   <b>Eligibility rules are active</b>
                   <small>
-                    Only active members accrue monthly and KSh 500 meeting contributions. Food
-                    obligations are never generated automatically.
+                    Active members accrue KSh 300 monthly and KSh 500 at each meeting. Every member
+                    accrues KSh 300 food per meeting, regardless of status.
                   </small>
                 </span>
               </div>
@@ -528,8 +528,9 @@ function App() {
           ) : page === "Financial records" ? (
             <>
               <div className="notice wide">
-                <CircleHelp size={15} /> Monthly obligations include active members only for each
-                month. Food eligibility must be confirmed for every manually entered obligation.
+                <CircleHelp size={15} /> KSh 300 monthly obligations are added automatically for
+                active members. A meeting adds KSh 500 for each active member and KSh 300 food for
+                every member, regardless of status. Record payments by category to reduce arrears.
               </div>
               <article className="panel table-panel">
                 <div className="panel-heading">
@@ -643,8 +644,9 @@ function App() {
           ) : page === "Meetings" ? (
             <>
               <div className="notice wide">
-                <CircleHelp size={15} /> Meeting contributions are generated for active members on
-                the meeting date. Attendance is independent. Food is not generated.
+                <CircleHelp size={15} /> Recording a meeting adds KSh 500 for each member active on
+                that date and KSh 300 food for every member, including dormant or unconfirmed
+                members. Attendance is stored separately and does not change these obligations.
               </div>
               <div className="meeting-list">
                 {meetings.map((m) => (
