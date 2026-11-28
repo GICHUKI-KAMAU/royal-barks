@@ -4,7 +4,12 @@ import { Field } from "../../components/common/Field";
 import { api, apiUrl } from "../../services/apiClient";
 import type { AuthenticatedUser } from "../../types";
 import type { ChamaBoard, ChamaCycle, ChamaCycleSummary, ChamaPayout } from "./types";
-import { formatKenyanDate as dateKE, formatKes as kes, todayInNairobi } from "../../utils/format";
+import {
+  formatKenyanDate as dateKE,
+  formatKes as kes,
+  formatOrdinalLongDate,
+  todayInNairobi,
+} from "../../utils/format";
 
 interface CycleFormState {
   name: string;
@@ -23,7 +28,7 @@ interface PayoutFormState {
 }
 
 export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
-  const today = todayInNairobi();
+  const [today, setToday] = useState(todayInNairobi);
   const [cycles, setCycles] = useState<ChamaCycleSummary[]>([]),
     [selected, setSelected] = useState(""),
     [cycle, setCycle] = useState<ChamaCycle | null>(null),
@@ -53,6 +58,7 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     [fieldErrors, setFieldErrors] = useState<Partial<Record<CycleField, string>>>({});
   const coordinator = user.roles.some((role) => ["CHAMA_COORDINATOR", "ADMIN"].includes(role)),
     linkedMember = Boolean(user.member?.id);
+  const currentPayout = payouts.find((payout) => payout.expected_date >= today) || null;
   const [correctionFor, setCorrectionFor] = useState<ChamaBoard["cards"][number] | null>(null);
   const refresh = useCallback(
     async (id = selected) => {
@@ -104,6 +110,10 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
   useEffect(() => {
     refresh("");
   }, [refresh]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(todayInNairobi()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (!selected) return;
     const es = new EventSource(apiUrl(`/chama/cycles/${selected}/events`), {
@@ -695,12 +705,30 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                   </thead>
                   <tbody>
                     {payouts.map((payout) => (
-                      <tr key={payout.id}>
-                        <td>{payout.official_card_number}</td>
+                      <tr
+                        key={payout.id}
+                        className={payout.id === currentPayout?.id ? "current-payout" : ""}
+                      >
+                        <td>
+                          <span
+                            className={payout.id === currentPayout?.id ? "current-card-number" : ""}
+                          >
+                            {payout.official_card_number}
+                          </span>
+                          {payout.id === currentPayout?.id && (
+                            <small className="current-turn-label">CURRENT</small>
+                          )}
+                        </td>
                         <td>{payout.member_name}</td>
-                        <td>{dateKE(payout.expected_date)}</td>
-                        <td>{payout.status}</td>
-                        <td>{payout.actual_date ? dateKE(payout.actual_date) : "—"}</td>
+                        <td>{formatOrdinalLongDate(payout.expected_date)}</td>
+                        <td>
+                          {payout.status === "UPCOMING" && payout.expected_date < today
+                            ? "DUE"
+                            : payout.status}
+                        </td>
+                        <td>
+                          {payout.actual_date ? formatOrdinalLongDate(payout.actual_date) : "—"}
+                        </td>
                         <td>{payout.reference_number || "—"}</td>
                         {coordinator && (
                           <td>
@@ -737,7 +765,7 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
             </button>
             <h2>Record payout · position {payoutTarget.official_card_number}</h2>
             <p className="dialog-sub">
-              {payoutTarget.member_name} · {dateKE(payoutTarget.expected_date)}
+              {payoutTarget.member_name} · {formatOrdinalLongDate(payoutTarget.expected_date)}
             </p>
             <div className="form-grid">
               <Field label="ACTUAL PAYOUT DATE">

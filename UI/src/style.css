@@ -28,6 +28,7 @@
 .chama-control{display:flex;align-items:end;gap:13px;flex-wrap:wrap;padding:16px;background:#fff;border:1px solid #e4e8ed;border-radius:11px}
 .chama-control h3{width:100%;margin:0}.chama-control p{width:100%;margin:0;color:var(--muted);font-size:12px}.chama-control .field{min-width:170px;flex:1}
 .chama-controls{display:grid;gap:10px}.commitment{padding:10px 13px;background:#f5f2e9;border-radius:8px;color:var(--ink);font-size:12px}.commitment b{margin-left:10px;color:var(--navy);font-size:16px}
+.current-payout td{background:#fff7df}.current-card-number{color:#765500;font-weight:800}.current-turn-label{display:inline-block;margin-left:8px;padding:3px 6px;border-radius:10px;background:#ead28f;color:#4f3b00;font:700 8px Manrope;letter-spacing:.4px}
 .card-board{display:grid;grid-template-columns:repeat(5,minmax(88px,1fr));gap:10px;padding:15px}
 .draw-card{min-height:120px;border:1px solid #d8dde4;border-radius:12px;background:linear-gradient(145deg,#21364d,#142337);color:#f1d88f;display:grid;align-content:center;justify-items:center;gap:9px;cursor:pointer;box-shadow:0 5px 14px #18283b18;transition:transform .15s,box-shadow .15s}
 .draw-card:not(:disabled):hover{transform:translateY(-3px);box-shadow:0 10px 20px #18283b29}.draw-card b{font:700 28px 'DM Sans'}.draw-card span{font-size:10px;color:#e1e7ee}.draw-card.revealed{background:linear-gradient(145deg,#f7f4ec,#fff);color:var(--navy);border-color:#d9c994}.draw-card.revealed span{color:#465368}
