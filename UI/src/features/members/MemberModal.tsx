@@ -11,7 +11,6 @@ interface MemberFormState {
   status: "ACTIVE" | "DORMANT" | "STATUS TO CONFIRM";
   new_status: "ACTIVE" | "DORMANT" | "STATUS TO CONFIRM";
   effective_date: string;
-  reason: string;
   official: string;
   confirmed: boolean;
 }
@@ -31,7 +30,6 @@ export function MemberModal({
       status: "STATUS TO CONFIRM",
       new_status: "ACTIVE",
       effective_date: today,
-      reason: "",
       official: "",
       confirmed: false,
     }),
@@ -112,9 +110,6 @@ export function MemberModal({
           </Field>
           <Field label="AUTHORIZED OFFICIAL">
             <input name="official" required value={form.official} onChange={change} />
-          </Field>
-          <Field label="REASON">
-            <input name="reason" required value={form.reason} onChange={change} />
           </Field>
         </div>
         {member && (

@@ -569,8 +569,8 @@ function App() {
                 </div>
               </article>
               <div className="footnote">
-                Changing a status requires an effective date, reason, authorized official, and
-                confirmation after reviewing its financial impact.
+                Changing a status records the effective date and authorized official. Confirm the
+                financial impact before saving.
               </div>
             </>
           ) : page === "Financial records" ? (

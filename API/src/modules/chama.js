@@ -351,11 +351,17 @@ export function initializeChama(db, { requireRole, session, log }) {
     requireRole(user, COORDINATORS);
     const c = existingCycle(user, id),
       to = String(p.to_state || ""),
-      submittedReason = String(p.reason || "").trim(),
-      automaticReasons = { CARD_PICKING_OPEN: "Coordinator opened card picking." },
-      reason = submittedReason || automaticReasons[to] || "";
-    if (!STATES.includes(to) || !reason)
-      fail(400, "Choose a valid next state and provide a reason.");
+      automaticReasons = {
+        OPT_IN_OPEN: "Coordinator opened Chama opt-in.",
+        OPT_IN_CLOSED: "Coordinator closed Chama opt-in.",
+        CARD_PICKING_OPEN: "Coordinator opened card picking.",
+        RESULTS_REVEALED: "Coordinator published the payout order.",
+        PAYOUTS_IN_PROGRESS: "Coordinator began payout tracking.",
+        COMPLETED: "Coordinator completed the Chama cycle.",
+        CANCELLED: "Coordinator cancelled the Chama cycle.",
+      },
+      reason = automaticReasons[to] || "Authorized coordinator changed the cycle state.";
+    if (!STATES.includes(to)) fail(400, "Choose a valid next state.");
     const transitions = {
       DRAFT: ["OPT_IN_OPEN", "CANCELLED"],
       OPT_IN_OPEN: ["OPT_IN_CLOSED", "CANCELLED"],
@@ -388,8 +394,7 @@ export function initializeChama(db, { requireRole, session, log }) {
             "SELECT p.*,m.name,m.status FROM chama_participants p JOIN members m ON m.id=p.member_id WHERE p.cycle_id=?",
           )
           .all(id);
-        if (!people.length)
-          fail(409, "No members opted in. Reopen opt-in or cancel with a reason.");
+        if (!people.length) fail(409, "No members opted in. Reopen opt-in or cancel the cycle.");
         const total = people.reduce((n, x) => n + x.requested_seats, 0);
         const stamp = now();
         for (const person of people)
@@ -485,8 +490,6 @@ export function initializeChama(db, { requireRole, session, log }) {
             "A cycle can be completed only after every scheduled payout is recorded as paid.",
           );
       }
-      if (to === "CANCELLED" && reason.length < 8)
-        fail(400, "Provide a clear cancellation reason (at least 8 characters).");
       const stamp = now(),
         after = {
           state: to,
@@ -693,7 +696,7 @@ export function initializeChama(db, { requireRole, session, log }) {
       const id = match[1],
         selectionId = match[2],
         c = existingCycle(user, id),
-        reason = String(p.reason || "").trim();
+        reason = "Admin recorded an exceptional card correction; the original event is preserved.";
       if (
         ![
           "CARD_PICKING_OPEN",
@@ -703,8 +706,6 @@ export function initializeChama(db, { requireRole, session, log }) {
         ].includes(c.state)
       )
         fail(409, "Selections cannot be corrected at this cycle stage.");
-      if (reason.length < 10)
-        fail(400, "A correction requires a clear reason of at least 10 characters.");
       const selection = db
         .prepare(
           "SELECT s.*,p.member_name_snapshot,p.frozen_seats FROM chama_selections s JOIN chama_participants p ON p.id=s.participant_id WHERE s.id=? AND s.cycle_id=?",
@@ -950,7 +951,7 @@ export function initializeChama(db, { requireRole, session, log }) {
       if (!payout) fail(404, "Payout position not found.");
       const c = existingCycle(user, payout.cycle_id),
         status = String(p.status || ""),
-        reason = String(p.reason || "").trim();
+        reason = `Payout status recorded as ${String(p.status || "updated").toLowerCase()} by an authorized coordinator.`;
       if (!["PAYOUTS_IN_PROGRESS", "RESULTS_REVEALED"].includes(c.state))
         fail(409, "Payouts cannot be updated at this cycle stage.");
       if (!["PAID", "DELAYED", "DUE"].includes(status)) fail(400, "Choose PAID, DUE, or DELAYED.");
@@ -961,8 +962,6 @@ export function initializeChama(db, { requireRole, session, log }) {
           !String(p.reference_number || "").trim())
       )
         fail(400, "A paid payout requires actual date, positive amount, and reference number.");
-      if (status === "DELAYED" && reason.length < 5)
-        fail(400, "A delayed payout requires a reason.");
       const before = { ...payout },
         after = {
           status,
@@ -970,7 +969,7 @@ export function initializeChama(db, { requireRole, session, log }) {
           amount_paid: status === "PAID" ? Number(p.amount_paid) : null,
           reference_number: status === "PAID" ? String(p.reference_number).trim() : null,
           recorded_by: profileIdFor(user),
-          notes: reason || String(p.notes || ""),
+          notes: String(p.notes || ""),
         };
       db.transaction(() => {
         db.prepare(

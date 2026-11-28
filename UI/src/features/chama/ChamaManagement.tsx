@@ -24,7 +24,6 @@ interface PayoutFormState {
   actual_date: string;
   amount_paid: string;
   reference_number: string;
-  reason: string;
 }
 
 export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
@@ -40,14 +39,12 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
     [busy, setBusy] = useState(false),
     [seats, setSeats] = useState("1"),
     [confirmed, setConfirmed] = useState(false),
-    [reason, setReason] = useState(""),
     [payoutTarget, setPayoutTarget] = useState<ChamaPayout | null>(null),
     [confirmDraftDelete, setConfirmDraftDelete] = useState(false),
     [payoutForm, setPayoutForm] = useState<PayoutFormState>({
       actual_date: today,
       amount_paid: "",
       reference_number: "",
-      reason: "",
     }),
     [form, setForm] = useState<CycleFormState>({
       name: "",
@@ -204,17 +201,12 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
       `/chama/cycles/${cycle.id}/transition`,
       {
         to_state,
-        reason:
-          to_state === "CARD_PICKING_OPEN"
-            ? ""
-            : reason || `Coordinator moved cycle to ${to_state}.`,
         ...(to_state === "OPT_IN_OPEN"
           ? { monthly_amount_per_seat: Number(cycle.monthly_amount_per_seat) }
           : {}),
       },
       `Cycle moved to ${to_state.replaceAll("_", " ")}.`,
     );
-    setReason("");
   };
   const optIn = async () => {
     if (!cycle) return;
@@ -235,11 +227,9 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
   };
   const correct = async (new_card_id: string) => {
     if (!cycle || !correctionFor) return;
-    const correctionReason = window.prompt("Explain this exceptional card correction:");
-    if (!correctionReason?.trim()) return;
     await act(
       `/chama/cycles/${cycle.id}/selections/${correctionFor.selection_id}/correct`,
-      { new_card_id, reason: correctionReason },
+      { new_card_id },
       "Card correction recorded and visible to participants.",
     );
     setCorrectionFor(null);
@@ -441,13 +431,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                 Open opt-in with a monthly contribution of{" "}
                 <b>{kes(Number(cycle.monthly_amount_per_seat || 0))}</b> per seat.
               </p>
-              <Field label="REASON">
-                <input
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Approved amount and opt-in schedule"
-                />
-              </Field>
               <button
                 className="btn primary"
                 disabled={busy || !Number(cycle.monthly_amount_per_seat)}
@@ -541,15 +524,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                   {to === "COMPLETED" && (
                     <p>Complete after every scheduled payout is recorded as paid.</p>
                   )}
-                  {to !== "CARD_PICKING_OPEN" && (
-                    <Field label="REASON">
-                      <input
-                        value={reason}
-                        onChange={(e) => setReason(e.target.value)}
-                        placeholder="Required audit reason"
-                      />
-                    </Field>
-                  )}
                   {to === "OPT_IN_OPEN" && cycle.state === "OPT_IN_CLOSED" && (
                     <label className="field">
                       <span>NEW OPT-IN DEADLINE</span>
@@ -564,7 +538,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                     className="btn primary"
                     disabled={
                       busy ||
-                      (to !== "CARD_PICKING_OPEN" && !reason.trim()) ||
                       (to === "OPT_IN_OPEN" &&
                         cycle.state === "OPT_IN_CLOSED" &&
                         (cycle.participant_count || 0) > 0)
@@ -577,12 +550,9 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
               ))}
               {!["COMPLETED", "CANCELLED"].includes(cycle.state) && (
                 <div className="chama-control">
-                  <Field label="CANCELLATION REASON">
-                    <input value={reason} onChange={(e) => setReason(e.target.value)} />
-                  </Field>
                   <button
                     className="btn danger-button"
-                    disabled={busy || !reason.trim()}
+                    disabled={busy}
                     onClick={() => transition("CANCELLED")}
                   >
                     Cancel cycle
@@ -741,7 +711,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                                   actual_date: today,
                                   amount_paid: "",
                                   reference_number: "",
-                                  reason: "",
                                 });
                               }}
                             >
@@ -794,12 +763,6 @@ export function ChamaManagement({ user }: { user: AuthenticatedUser }) {
                   onChange={(e) =>
                     setPayoutForm({ ...payoutForm, reference_number: e.target.value })
                   }
-                />
-              </Field>
-              <Field label="NOTE / REASON">
-                <input
-                  value={payoutForm.reason}
-                  onChange={(e) => setPayoutForm({ ...payoutForm, reason: e.target.value })}
                 />
               </Field>
             </div>

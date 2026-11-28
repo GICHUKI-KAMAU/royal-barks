@@ -174,7 +174,7 @@ async function route(method, url, p, req, res, user) {
     const name = required(p.name, "Member name"),
       status = validStatus(p.status || "STATUS TO CONFIRM"),
       effective = validDate(p.effective_date, "Effective date"),
-      reason = required(p.reason, "Reason"),
+      reason = "Member created with initial membership status.",
       official = db
         .prepare("SELECT display_name FROM profiles WHERE id=?")
         .get(user.id).display_name;
@@ -209,7 +209,7 @@ async function route(method, url, p, req, res, user) {
     if (!m) fail(404, "Member not found.");
     const status = validStatus(p.new_status),
       effective = validDate(p.effective_date, "Effective date"),
-      reason = required(p.reason, "Reason"),
+      reason = "Membership status changed by authorized Admin.",
       official = db
         .prepare("SELECT display_name FROM profiles WHERE id=?")
         .get(user.id).display_name;
