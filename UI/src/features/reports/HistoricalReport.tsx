@@ -13,7 +13,7 @@ export function HistoricalReport() {
     setBusy(true);
     setError("");
     try {
-      setData(await api<FinancialReport>(`/report?as_of=${asOf}`));
+      setData(await api<FinancialReport>(`/dashboard/report?as_of=${asOf}`));
     } catch (e) {
       setError((e as Error).message);
     } finally {

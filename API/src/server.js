@@ -111,16 +111,11 @@ async function route(method, url, p, req, res, user) {
   )
     auth.requireActiveMember(user);
   if (method === "GET" && path === "/api/dashboard") {
-    const d = financeQueries.dashboard();
-    if (!user.roles.some((r) => ["TREASURER", "ADMIN"].includes(r)))
-      return {
-        members: d.members,
-        new_paid: null,
-        new_obligations: null,
-        opening_arrears: null,
-        reference: null,
-      };
-    return d;
+    return financeQueries.dashboard();
+  }
+  if (method === "GET" && path === "/api/dashboard/report") {
+    const asOf = validDate(url.searchParams.get("as_of"), "Report date");
+    return financeQueries.report(asOf);
   }
   if (method === "GET" && path === "/api/members") {
     const financial = user.roles.some((r) => ["TREASURER", "ADMIN"].includes(r)),

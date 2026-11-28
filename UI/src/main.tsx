@@ -49,7 +49,7 @@ import { DashboardCharts } from "./features/dashboard/DashboardCharts";
 const kes = formatKes;
 const dateKE = formatKenyanDate;
 const pageDescriptions: Record<string, string> = {
-  Dashboard: "A clear view of member finances and group activity.",
+  Dashboard: "Group finances and activity at a glance. Treasurers and admins manage records.",
   Members: "Review member status, history, and balances.",
   Meetings: "Attendance and meeting contributions are recorded separately.",
   "Financial records": "Record payments and eligible obligations.",
@@ -312,6 +312,11 @@ function App() {
               <p>{pageDescriptions[page] || "Royal Barks group workspace."}</p>
             </div>
             <div className="heading-actions">
+              {page === "Dashboard" && canViewGroupFinances && (
+                <button className="btn primary" onClick={() => setPage("Financial records")}>
+                  <Wallet size={15} /> Manage finances
+                </button>
+              )}
               {page === "Members" && user.roles.includes("ADMIN") && (
                 <button className="btn primary" onClick={() => open("member")}>
                   <Plus size={15} /> Add member
@@ -354,117 +359,82 @@ function App() {
             <div className="loading">Loading finance workspace</div>
           ) : page === "Dashboard" ? (
             <>
-              <DashboardCharts
-                summary={dash}
-                members={members}
-                ledger={ledger}
-                financeAccess={canViewGroupFinances}
-                personalAccess={Boolean(user.roles.includes("MEMBER") && user.member?.id)}
-              />
-              {(canViewGroupFinances || user.roles.includes("MEMBER")) && (
-                <div className="content-grid">
-                  <article className="panel">
-                    <div className="panel-heading">
-                      <div>
-                        <h2>Member balances</h2>
-                        <p>Opening arrears and current activity remain distinct.</p>
-                      </div>
-                      <button className="link-button" onClick={() => setPage("Members")}>
-                        View members <ChevronRight size={14} />
-                      </button>
+              <DashboardCharts summary={dash} />
+              <div className="content-grid">
+                <article className="panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Member balances</h2>
+                      <p>Opening arrears and current activity remain distinct.</p>
                     </div>
-                    <div className="table-scroll">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>MEMBER</th>
-                            <th>STATUS</th>
-                            <th>OPENING ARREARS</th>
-                            <th>NEW DUE</th>
+                    <button className="link-button" onClick={() => setPage("Members")}>
+                      View members <ChevronRight size={14} />
+                    </button>
+                  </div>
+                  <div className="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>MEMBER</th>
+                          <th>STATUS</th>
+                          <th>OPENING ARREARS</th>
+                          <th>NEW DUE</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(dash?.member_balances || []).slice(0, 7).map((member) => (
+                          <tr key={member.member_id}>
+                            <td className="member-name">{member.name}</td>
+                            <td>
+                              <Status value={member.status} />
+                            </td>
+                            <td>{kes(member.opening_arrears)}</td>
+                            <td className="bold">{kes(member.current_due)}</td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {members.slice(0, 7).map((m) => (
-                            <tr key={m.id}>
-                              <td className="member-name">{m.name}</td>
-                              <td>
-                                <Status value={m.status} />
-                              </td>
-                              <td>
-                                {kes(
-                                  Object.values(m.categories).reduce(
-                                    (s, c) => s + c.opening_arrears,
-                                    0,
-                                  ),
-                                )}
-                              </td>
-                              <td className="bold">
-                                {kes(
-                                  Object.values(m.categories).reduce(
-                                    (s, c) => s + c.current_due,
-                                    0,
-                                  ),
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                          {!members.length && (
-                            <Empty
-                              col={4}
-                              text="No members yet. Add a member or import the April statement."
-                            />
-                          )}
-                        </tbody>
-                      </table>
+                        ))}
+                        {!dash?.member_balances.length && (
+                          <Empty
+                            col={4}
+                            text="No members yet. Add a member or import the April statement."
+                          />
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </article>
+                <article className="panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>April 2026 statement</h2>
+                      <p>Reference figures not posted as income</p>
                     </div>
-                  </article>
-                  {canViewGroupFinances && (
-                    <article className="panel">
-                      <div className="panel-heading">
-                        <div>
-                          <h2>April 2026 statement</h2>
-                          <p>Reference figures not posted as income</p>
-                        </div>
-                        <span className="pill neutral">REFERENCE</span>
-                      </div>
-                      {dash?.reference && (
-                        <div className="ref-list">
-                          <Ref
-                            label="Monthly contributions paid"
-                            value={dash?.reference.paid_monthly || 206300}
-                          />
-                          <Ref
-                            label="Penalties paid"
-                            value={dash?.reference.paid_penalty || 24850}
-                          />
-                          <Ref
-                            label={'Savings "500" paid'}
-                            value={dash?.reference.paid_savings_500 || 95200}
-                          />
-                          <Ref label="Food payments" value={dash?.reference.paid_food || 98500} />
-                          <Ref
-                            label="Total paid"
-                            value={dash?.reference.total_paid || 415650}
-                            strong
-                          />
-                          <Ref
-                            label="Total unpaid"
-                            value={dash?.reference.total_unpaid || 216500}
-                            strong
-                          />
-                          <Ref label="Reported cash" value={dash?.reference.cash || 79732.7} />
-                        </div>
-                      )}
-                      {dash?.reference && (
-                        <div className="notice">
-                          <CircleHelp size={15} /> Cash is a separate accounting measure.
-                          Discrepancies are reviewed, never silently adjusted.
-                        </div>
-                      )}
-                    </article>
-                  )}
-                </div>
-              )}
+                    <span className="pill neutral">REFERENCE</span>
+                  </div>
+                  <div className="ref-list">
+                    <Ref
+                      label="Monthly contributions paid"
+                      value={dash?.reference.paid_monthly || 206300}
+                    />
+                    <Ref label="Penalties paid" value={dash?.reference.paid_penalty || 24850} />
+                    <Ref
+                      label={'Savings "500" paid'}
+                      value={dash?.reference.paid_savings_500 || 95200}
+                    />
+                    <Ref label="Food payments" value={dash?.reference.paid_food || 98500} />
+                    <Ref label="Total paid" value={dash?.reference.total_paid || 415650} strong />
+                    <Ref
+                      label="Total unpaid"
+                      value={dash?.reference.total_unpaid || 216500}
+                      strong
+                    />
+                    <Ref label="Reported cash" value={dash?.reference.cash || 79732.7} />
+                  </div>
+                  <div className="notice">
+                    <CircleHelp size={15} /> Cash is a separate accounting measure. Discrepancies
+                    are reviewed, never silently adjusted.
+                  </div>
+                </article>
+              </div>
               <div className="rule-banner">
                 <BadgeCheck size={18} />
                 <span>

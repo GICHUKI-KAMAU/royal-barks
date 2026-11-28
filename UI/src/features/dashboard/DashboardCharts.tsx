@@ -1,13 +1,9 @@
-import type { DashboardSummary, LedgerEntry, Member } from "../../types";
+import type { DashboardSummary } from "../../types";
 import { getCategoryLabel } from "../../utils/categories";
 import { formatKes } from "../../utils/format";
 
 interface DashboardChartsProps {
   summary: DashboardSummary | null;
-  members: Member[];
-  ledger: LedgerEntry[];
-  financeAccess: boolean;
-  personalAccess: boolean;
 }
 
 interface MonthPoint {
@@ -24,48 +20,33 @@ interface AmountPoint {
 
 const colors = ["#175f42", "#b99a54", "#65758b", "#77a58a", "#c57c52"];
 
-export function DashboardCharts({
-  summary,
-  members,
-  ledger,
-  financeAccess,
-  personalAccess,
-}: DashboardChartsProps) {
-  const monthlyActivity = buildMonthlyActivity(ledger);
-  const paymentCategories = buildPaymentCategories(ledger);
-  const memberBalances = buildMemberBalances(members);
+export function DashboardCharts({ summary }: DashboardChartsProps) {
+  const monthlyActivity = summary?.monthly_activity || [];
+  const paymentCategories = (summary?.payment_categories || []).map((entry) => ({
+    label: getCategoryLabel(entry.category),
+    value: entry.amount,
+  }));
+  const memberBalances = (summary?.member_balances || [])
+    .map((member) => ({ label: member.name, value: Math.max(0, member.current_due) }))
+    .filter((member) => member.value > 0)
+    .sort((left, right) => right.value - left.value)
+    .slice(0, 5);
 
   return (
     <section className="dashboard-chart-layout" aria-label="Group charts and trends">
       <MembershipChart summary={summary} />
-      <MonthlyActivityChart
-        points={monthlyActivity}
-        financeAccess={financeAccess}
-        personalAccess={personalAccess}
-      />
+      <MonthlyActivityChart points={monthlyActivity} />
       <AmountChart
-        title={financeAccess ? "Payment mix" : personalAccess ? "Your payment mix" : "Payment mix"}
+        title="Payment mix"
         description="Recorded ledger payments by category"
         points={paymentCategories}
-        emptyMessage={
-          financeAccess
-            ? "Payment categories will appear as transactions are recorded."
-            : personalAccess
-              ? "Your recorded payments will appear here."
-              : "Financial activity is restricted to the treasurer and each member’s own records."
-        }
+        emptyMessage="Payment categories will appear as transactions are recorded."
       />
       <AmountChart
-        title={financeAccess ? "Highest member balances" : "Your current balance"}
+        title="Highest member balances"
         description="Estimated amount currently due"
         points={memberBalances}
-        emptyMessage={
-          financeAccess
-            ? "No current balances to display."
-            : personalAccess
-              ? "Your balance is currently clear."
-              : "Member balance details are available to the treasurer."
-        }
+        emptyMessage="No current balances to display."
       />
     </section>
   );
@@ -135,15 +116,7 @@ function MembershipChart({ summary }: { summary: DashboardSummary | null }) {
   );
 }
 
-function MonthlyActivityChart({
-  points,
-  financeAccess,
-  personalAccess,
-}: {
-  points: MonthPoint[];
-  financeAccess: boolean;
-  personalAccess: boolean;
-}) {
+function MonthlyActivityChart({ points }: { points: MonthPoint[] }) {
   const maximum = Math.max(1, ...points.flatMap((point) => [point.payments, point.obligations]));
   const chart = { left: 46, right: 520, top: 18, bottom: 175 };
   const x = (index: number) => chart.left + (index * (chart.right - chart.left)) / 5;
@@ -154,13 +127,7 @@ function MonthlyActivityChart({
   return (
     <article className="panel dashboard-chart-card dashboard-trend-card">
       <ChartHeading
-        title={
-          financeAccess
-            ? "Monthly cash flow"
-            : personalAccess
-              ? "Your monthly activity"
-              : "Monthly activity"
-        }
+        title="Monthly cash flow"
         description="Payments compared with recorded obligations"
       />
       {points.some((point) => point.payments || point.obligations) ? (
@@ -220,18 +187,13 @@ function MonthlyActivityChart({
             ))}
           </svg>
           <p className="chart-footnote">
-            {financeAccess
-              ? "Based on detailed transactions and obligations; imported opening balances are separate."
-              : "Only your own financial activity is shown."}
+            Based on detailed transactions and obligations; imported opening balances are separate.
           </p>
         </>
       ) : (
         <ChartEmptyState>
-          {financeAccess
-            ? "Monthly trends will build as detailed transactions and obligations are recorded. Imported totals are not treated as monthly activity."
-            : personalAccess
-              ? "Your financial activity will appear here as detailed transactions are recorded."
-              : "Financial activity is limited to the treasurer and each member’s own records."}
+          Monthly trends will build as detailed transactions and obligations are recorded. Imported
+          totals are not treated as monthly activity.
         </ChartEmptyState>
       )}
     </article>
@@ -297,57 +259,6 @@ function ChartHeading({ title, description }: { title: string; description: stri
 
 function ChartEmptyState({ children }: { children: string }) {
   return <p className="chart-empty-state">{children}</p>;
-}
-
-function buildMonthlyActivity(ledger: LedgerEntry[]): MonthPoint[] {
-  const currentMonth = new Date();
-  const months = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 5 + index, 1);
-    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-    return {
-      key,
-      label: date.toLocaleString("en-KE", { month: "short" }),
-      payments: 0,
-      obligations: 0,
-    };
-  });
-  const byMonth = new Map(months.map((month) => [month.key, month]));
-
-  for (const entry of ledger) {
-    const month = byMonth.get(entry.record_date.slice(0, 7));
-    if (!month) continue;
-    if (entry.kind === "payment") month.payments += entry.amount;
-    else month.obligations += entry.amount;
-  }
-
-  return months;
-}
-
-function buildPaymentCategories(ledger: LedgerEntry[]): AmountPoint[] {
-  const totals = new Map<string, number>();
-  for (const entry of ledger) {
-    if (entry.kind !== "payment") continue;
-    totals.set(entry.category, (totals.get(entry.category) || 0) + entry.amount);
-  }
-
-  return [...totals]
-    .map(([category, value]) => ({ label: getCategoryLabel(category), value }))
-    .sort((left, right) => right.value - left.value)
-    .slice(0, 5);
-}
-
-function buildMemberBalances(members: Member[]): AmountPoint[] {
-  return members
-    .map((member) => ({
-      label: member.name,
-      value: Object.values(member.categories).reduce(
-        (total, category) => total + Math.max(0, category.current_due),
-        0,
-      ),
-    }))
-    .filter((member) => member.value > 0)
-    .sort((left, right) => right.value - left.value)
-    .slice(0, 5);
 }
 
 function shortMoney(amount: number): string {

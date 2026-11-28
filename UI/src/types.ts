@@ -27,10 +27,24 @@ export interface MemberStatusHistory {
 
 export interface DashboardSummary {
   members: { active: number; dormant: number; confirm: number; total: number };
-  new_paid: number | null;
-  new_obligations: number | null;
-  opening_arrears: number | null;
-  reference: Record<string, number> | null;
+  new_paid: number;
+  new_obligations: number;
+  opening_arrears: number;
+  monthly_activity: Array<{
+    key: string;
+    label: string;
+    payments: number;
+    obligations: number;
+  }>;
+  payment_categories: Array<{ category: string; amount: number }>;
+  member_balances: Array<{
+    member_id: number;
+    name: string;
+    status: MembershipStatus;
+    opening_arrears: number;
+    current_due: number;
+  }>;
+  reference: Record<string, number>;
 }
 
 export interface LedgerEntry {

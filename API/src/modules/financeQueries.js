@@ -59,6 +59,22 @@ export function createFinanceQueries(database, { statuses, reference, statusOn }
       ]),
     );
     const sum = (query) => database.prepare(query).get().n;
+    const monthlyActivity = dashboardMonthlyActivity();
+    const paymentCategories = database
+      .prepare(
+        "SELECT category,SUM(amount) amount FROM transactions GROUP BY category ORDER BY amount DESC",
+      )
+      .all();
+    const memberBalances = database
+      .prepare(
+        `SELECT m.id member_id,m.name,m.status,
+           COALESCE((SELECT SUM(amount) FROM opening_balances ob WHERE ob.member_id=m.id AND ob.balance_type='opening_arrears'),0) opening_arrears,
+           COALESCE((SELECT SUM(amount) FROM opening_balances ob WHERE ob.member_id=m.id AND ob.balance_type='opening_arrears'),0)
+             + COALESCE((SELECT SUM(amount) FROM obligations o WHERE o.member_id=m.id),0)
+             - COALESCE((SELECT SUM(amount) FROM transactions t WHERE t.member_id=m.id),0) current_due
+         FROM members m ORDER BY LOWER(m.name)`,
+      )
+      .all();
 
     return {
       members: {
@@ -74,8 +90,68 @@ export function createFinanceQueries(database, { statuses, reference, statusOn }
           "SELECT COALESCE(SUM(amount),0) n FROM opening_balances WHERE balance_type='opening_arrears'",
         ),
       ),
+      monthly_activity: monthlyActivity,
+      payment_categories: paymentCategories.map((row) => ({
+        category: row.category,
+        amount: roundMoney(row.amount),
+      })),
+      member_balances: memberBalances.map((row) => ({
+        ...row,
+        opening_arrears: roundMoney(row.opening_arrears),
+        current_due: roundMoney(row.current_due),
+      })),
       reference,
     };
+  }
+
+  function dashboardMonthlyActivity() {
+    const current = new Date();
+    const calendarParts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Nairobi",
+      year: "numeric",
+      month: "2-digit",
+    }).formatToParts(current);
+    const year = Number(calendarParts.find((part) => part.type === "year")?.value);
+    const month = Number(calendarParts.find((part) => part.type === "month")?.value);
+    const months = Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(Date.UTC(year, month - 1 - 5 + index, 1, 12));
+      const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+      return {
+        key,
+        label: date.toLocaleString("en-KE", {
+          timeZone: "Africa/Nairobi",
+          month: "short",
+        }),
+        payments: 0,
+        obligations: 0,
+      };
+    });
+    const start = `${months[0].key}-01`;
+    const nextMonth = new Date(Date.UTC(year, month, 1, 12));
+    const end = `${nextMonth.getUTCFullYear()}-${String(nextMonth.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    const monthLookup = new Map(months.map((month) => [month.key, month]));
+    const rows = database
+      .prepare(
+        `SELECT transaction_date record_date,amount,'payment' kind
+         FROM transactions WHERE transaction_date>=? AND transaction_date<?
+         UNION ALL
+         SELECT obligation_date record_date,amount,'obligation' kind
+         FROM obligations WHERE obligation_date>=? AND obligation_date<?`,
+      )
+      .all(start, end, start, end);
+
+    for (const row of rows) {
+      const month = monthLookup.get(row.record_date.slice(0, 7));
+      if (!month) continue;
+      if (row.kind === "payment") month.payments += Number(row.amount);
+      else month.obligations += Number(row.amount);
+    }
+
+    return months.map((month) => ({
+      ...month,
+      payments: roundMoney(month.payments),
+      obligations: roundMoney(month.obligations),
+    }));
   }
 
   function report(asOf, memberId = null, memberOnly = false) {
