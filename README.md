@@ -96,6 +96,8 @@ npm --prefix API run bootstrap-admin-invitation -- admin@example.org "Admin name
 
 With SMTP configured, the command emails the setup link. Without SMTP, it prints a one-time setup link in the local terminal; handle that link like a password until it is accepted. The database prevents repeated bootstrap and a second Admin. The legacy `npm --prefix API run bootstrap-admin` command remains available for a local operator who needs to set the initial password directly. Invitations expire after seven days and reset links after 30 minutes.
 
+For local access-control testing, `npm run seed:local-test-accounts` creates three linked test members plus Treasurer and Chama Coordinator test accounts with one-time generated passwords. It only runs against the loopback `royal_barks` PostgreSQL database, refuses duplicate accounts, and does not create a second Admin.
+
 Run `npm run email:test -- recipient@example.org` to verify SMTP and send a test message. To send a pending first Admin invitation after configuring Gmail, run `npm run email:resend-admin-invitation -- gichukikamau01@gmail.com`. This issues a fresh setup link and emails it.
 
 Members without email addresses remain member records without login accounts; do not share credentials or use unverified email addresses. A future phone/SMS sign-in requires a separately configured and tested identity provider.
